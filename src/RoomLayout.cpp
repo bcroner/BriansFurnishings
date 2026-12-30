@@ -1,4 +1,8 @@
 #include "RoomLayout.hpp"
+#include <cstring>
+#ifdef BF_HAS_IGDC
+#include "igdc.hpp"
+#endif
 #include <iostream>
 #include <fstream>
 #include <cmath>
@@ -527,30 +531,30 @@ void RoomLayout::clearGpuMeshBuffers() {
 }
 
 bool RoomLayout::exportToBDB(const std::string& filepath, bool includeGpuMesh) const {
-    std::ofstream out(filepath, std::ios::binary);
-    if (!out.is_open()) return false;
+    std::vector<uint8_t> payload;
+    payload.reserve(4096);
 
-    auto writeU8  = [&](uint8_t v)  { out.write(reinterpret_cast<const char*>(&v), sizeof(v)); };
-    auto writeI32 = [&](int32_t v)  { out.write(reinterpret_cast<const char*>(&v), sizeof(v)); };
-    auto writeU32 = [&](uint32_t v) { out.write(reinterpret_cast<const char*>(&v), sizeof(v)); };
-    auto writeF64 = [&](double v)   { out.write(reinterpret_cast<const char*>(&v), sizeof(v)); };
+    auto pushBytes = [&](const void* ptr, size_t n) {
+        const auto* b = reinterpret_cast<const uint8_t*>(ptr);
+        payload.insert(payload.end(), b, b + n);
+    };
+    auto writeU8  = [&](uint8_t v)  { pushBytes(&v, sizeof(v)); };
+    auto writeI32 = [&](int32_t v)  { pushBytes(&v, sizeof(v)); };
+    auto writeU32 = [&](uint32_t v) { pushBytes(&v, sizeof(v)); };
+    auto writeF64 = [&](double v)   { pushBytes(&v, sizeof(v)); };
     auto writeStr = [&](const std::string& s) {
         uint32_t len = static_cast<uint32_t>(s.size());
         writeU32(len);
-        if (len != 0) out.write(s.data(), len);
+        if (len != 0) pushBytes(s.data(), len);
     };
 
-    // 1. BriansDB Header ("BDB1" magic + schema v1)
-    const char magic[4] = { 'B', 'D', 'B', '1' };
-    out.write(magic, 4);
-    writeU32(1); // Format Version 1
+    // Serialize Room Header + Entity Records into raw buffer
     writeStr(spaceName_);
     writeF64(width_cm_);
     writeF64(length_cm_);
     writeF64(ceiling_cm_);
     writeU32(static_cast<uint32_t>(entities_.size()));
 
-    // 2. Parametric Furnishing & MEP Records
     for (const auto& e : entities_) {
         Dimensions d = e.spec.getDimensions();
         UtilityRequirements u = e.spec.getUtilities();
@@ -577,19 +581,18 @@ bool RoomLayout::exportToBDB(const std::string& filepath, bool includeGpuMesh) c
         writeF64(u.amperage);
     }
 
-    // 3. Optional Embedded GPU Geometry Payload
     if (includeGpuMesh) {
         RoomLayout tempCopy(*this);
         tempCopy.buildGpuMeshBuffers();
         BF_MeshBufferView view{};
         if (tempCopy.getGpuMeshView(&view)) {
-            writeU8(1); // Has embedded GPU mesh
+            writeU8(1);
             writeU32(view.vertex_count);
             writeU32(view.index_count);
             writeU32(view.submesh_count);
-            out.write(reinterpret_cast<const char*>(view.vertices), view.vertex_count * sizeof(BF_GpuVertex));
-            out.write(reinterpret_cast<const char*>(view.indices), view.index_count * sizeof(uint32_t));
-            out.write(reinterpret_cast<const char*>(view.submeshes), view.submesh_count * sizeof(BF_SubMeshRange));
+            pushBytes(view.vertices, view.vertex_count * sizeof(BF_GpuVertex));
+            pushBytes(view.indices, view.index_count * sizeof(uint32_t));
+            pushBytes(view.submeshes, view.submesh_count * sizeof(BF_SubMeshRange));
         } else {
             writeU8(0);
         }
@@ -597,7 +600,135 @@ bool RoomLayout::exportToBDB(const std::string& filepath, bool includeGpuMesh) c
         writeU8(0);
     }
 
+    std::ofstream out(filepath, std::ios::binary);
+    if (!out.is_open()) return false;
+
+    const char magic[4] = { 'B', 'D', 'B', '2' };
+    out.write(magic, 4);
+    uint32_t version = 2;
+    out.write(reinterpret_cast<const char*>(&version), sizeof(version));
+
+#ifdef BF_HAS_IGDC
+    uint8_t codecFlag = 1; // 1 = Compressed with BriansDB igdc::compress(StreamType::Database)
+    std::vector<uint8_t> stored = igdc::compress(std::span<const uint8_t>(payload), igdc::StreamType::Database);
+#else
+    uint8_t codecFlag = 0; // 0 = Raw uncompressed payload
+    const std::vector<uint8_t>& stored = payload;
+#endif
+
+    uint64_t rawSize = payload.size();
+    uint64_t storedSize = stored.size();
+    out.write(reinterpret_cast<const char*>(&codecFlag), sizeof(codecFlag));
+    out.write(reinterpret_cast<const char*>(&rawSize), sizeof(rawSize));
+    out.write(reinterpret_cast<const char*>(&storedSize), sizeof(storedSize));
+    if (storedSize != 0) {
+        out.write(reinterpret_cast<const char*>(stored.data()), storedSize);
+    }
+
+    std::cout << "[BDB2] Serialized " << rawSize << " B -> " << storedSize << " B ("
+              << (codecFlag == 1 ? "BriansDB IGDC Database Codec" : "Raw") << ")" << std::endl;
     return out.good();
+}
+
+bool RoomLayout::importFromBDB(const std::string& filepath, RoomLayout& outRoom) {
+    std::ifstream in(filepath, std::ios::binary);
+    if (!in.is_open()) return false;
+
+    char magic[4]{};
+    if (!in.read(magic, 4) || std::memcmp(magic, "BDB2", 4) != 0) return false;
+
+    uint32_t version = 0;
+    uint8_t codecFlag = 0;
+    uint64_t rawSize = 0;
+    uint64_t storedSize = 0;
+    in.read(reinterpret_cast<char*>(&version), sizeof(version));
+    in.read(reinterpret_cast<char*>(&codecFlag), sizeof(codecFlag));
+    in.read(reinterpret_cast<char*>(&rawSize), sizeof(rawSize));
+    in.read(reinterpret_cast<char*>(&storedSize), sizeof(storedSize));
+    if (!in.good() || version != 2) return false;
+
+    std::vector<uint8_t> stored(storedSize);
+    if (storedSize != 0 && !in.read(reinterpret_cast<char*>(stored.data()), storedSize)) return false;
+
+    std::vector<uint8_t> payload;
+    if (codecFlag == 1) {
+#ifdef BF_HAS_IGDC
+        payload = igdc::decompress(std::span<const uint8_t>(stored));
+#else
+        return false;
+#endif
+    } else {
+        payload = std::move(stored);
+    }
+
+    size_t pos = 0;
+    auto hasBytes = [&](size_t n) -> bool {
+        return !std::signbit(static_cast<double>(payload.size()) - static_cast<double>(pos + n));
+    };
+    auto readBytes = [&](void* dst, size_t n) -> bool {
+        if (!hasBytes(n)) return false;
+        std::memcpy(dst, payload.data() + pos, n);
+        pos += n;
+        return true;
+    };
+    auto readU8  = [&](uint8_t& v)  { return readBytes(&v, sizeof(v)); };
+    auto readI32 = [&](int32_t& v)  { return readBytes(&v, sizeof(v)); };
+    auto readU32 = [&](uint32_t& v) { return readBytes(&v, sizeof(v)); };
+    auto readF64 = [&](double& v)   { return readBytes(&v, sizeof(v)); };
+    auto readStr = [&](std::string& s) -> bool {
+        uint32_t len = 0;
+        if (!readU32(len) || !hasBytes(len)) return false;
+        s.assign(reinterpret_cast<const char*>(payload.data() + pos), len);
+        pos += len;
+        return true;
+    };
+
+    std::string spaceName;
+    double w = 0.0, l = 0.0, c = 0.0;
+    uint32_t count = 0;
+    if (!readStr(spaceName) || !readF64(w) || !readF64(l) || !readF64(c) || !readU32(count)) return false;
+
+    RoomLayout loaded(spaceName, w, l, c);
+    for (uint32_t i = 0; i != count; ++i) {
+        std::string sku, name;
+        uint8_t catU8 = 0, matU8 = 0, instU8 = 0, water = 0, drain = 0;
+        double dw = 0.0, dd = 0.0, dh = 0.0, x = 0.0, y = 0.0, z = 0.0, rot = 0.0, clr = 0.0, amps = 0.0;
+        int32_t volts = 0;
+
+        if (!readStr(sku) || !readStr(name) ||
+            !readU8(catU8) || !readU8(matU8) || !readU8(instU8) ||
+            !readF64(dw) || !readF64(dd) || !readF64(dh) ||
+            !readF64(x) || !readF64(y) || !readF64(z) || !readF64(rot) || !readF64(clr) ||
+            !readU8(water) || !readU8(drain) || !readI32(volts) || !readF64(amps)) {
+            return false;
+        }
+
+        FurnishingSpec spec(
+            sku, name,
+            static_cast<AssetCategory>(catU8),
+            {dw, dd, dh},
+            static_cast<MaterialType>(matU8),
+            {water != 0, drain != 0, volts, amps}
+        );
+        loaded.placeInViewport(spec, x, y, z, rot, static_cast<InstallerDispatch>(instU8), clr);
+    }
+
+    uint8_t hasMesh = 0;
+    if (readU8(hasMesh) && hasMesh == 1) {
+        uint32_t vCount = 0, iCount = 0, sCount = 0;
+        if (!readU32(vCount) || !readU32(iCount) || !readU32(sCount)) return false;
+        loaded.gpuVertices_.resize(vCount);
+        loaded.gpuIndices_.resize(iCount);
+        loaded.gpuSubmeshes_.resize(sCount);
+        if (!readBytes(loaded.gpuVertices_.data(), vCount * sizeof(BF_GpuVertex)) ||
+            !readBytes(loaded.gpuIndices_.data(), iCount * sizeof(uint32_t)) ||
+            !readBytes(loaded.gpuSubmeshes_.data(), sCount * sizeof(BF_SubMeshRange))) {
+            return false;
+        }
+    }
+
+    outRoom = std::move(loaded);
+    return true;
 }
 
 } // namespace BriansFurnishings

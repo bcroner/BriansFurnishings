@@ -39,7 +39,17 @@ int main() {
     bf_room_print_manifest(residence);
 
     if (bf_room_export_bdb(residence, "assets/residence_layout.bdb", 1)) {
-        std::cout << "[EXPORTED] BriansDB Binary Asset (.bdb) -> assets/residence_layout.bdb\n";
+        std::cout << "[EXPORTED] BriansDB IGDC Binary Asset (.bdb) -> assets/residence_layout.bdb\n";
+        BF_RoomHandle reloaded = bf_room_import_bdb("assets/residence_layout.bdb");
+        if (reloaded) {
+            BF_MeshBufferView importedView{};
+            if (bf_room_get_mesh_buffers(reloaded, &importedView)) {
+                std::cout << "[IMPORTED] Reloaded .bdb into live room: "
+                          << importedView.vertex_count << " vertices, "
+                          << importedView.submesh_count << " sub-meshes intact.\n";
+            }
+            bf_room_destroy(reloaded);
+        }
     }
 
     if (bf_room_build_mesh_buffers(residence)) {

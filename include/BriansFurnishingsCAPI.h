@@ -95,6 +95,7 @@ BF_API void bf_room_print_manifest(BF_RoomHandle room);
 BF_API int bf_room_export_json(BF_RoomHandle room, const char* filepath);
 BF_API int bf_room_export_obj(BF_RoomHandle room, const char* filepath);
 BF_API int bf_room_export_bdb(BF_RoomHandle room, const char* filepath, int include_gpu_mesh);
+BF_API BF_RoomHandle bf_room_import_bdb(const char* filepath);
 
 // In-Memory GPU Mesh Buffer Streaming (Zero Disk I/O)
 BF_API int bf_room_build_mesh_buffers(BF_RoomHandle room);

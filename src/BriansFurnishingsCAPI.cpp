@@ -117,6 +117,16 @@ BF_API void bf_room_free_mesh_buffers(BF_RoomHandle room) {
     static_cast<RoomLayout*>(room)->clearGpuMeshBuffers();
 }
 
+BF_API BF_RoomHandle bf_room_import_bdb(const char* filepath) {
+    if (!filepath) return nullptr;
+    auto* room = new RoomLayout("", 0.0, 0.0, 0.0);
+    if (!RoomLayout::importFromBDB(filepath, *room)) {
+        delete room;
+        return nullptr;
+    }
+    return room;
+}
+
 BF_API void bf_room_destroy(BF_RoomHandle room) {
     delete static_cast<RoomLayout*>(room);
 }
