@@ -105,7 +105,12 @@ struct BGE_ViewportMesh {
 
 int main() {
     BriansFurnishingsAPI bf;
-    if (!bf.load("./build/libBriansFurnishings.dylib")) {
+#if defined(__APPLE__)
+    const char* libPath = "./build/libBriansFurnishings.dylib";
+#else
+    const char* libPath = "./build/libBriansFurnishings.so";
+#endif
+    if (!bf.load(libPath)) {
         return 1;
     }
 
