@@ -10,10 +10,30 @@ namespace BriansFurnishings {
 RoomLayout::RoomLayout(std::string spaceName, double width_cm, double length_cm, double ceiling_cm)
     : spaceName_(std::move(spaceName)), width_cm_(width_cm), length_cm_(length_cm), ceiling_cm_(ceiling_cm) {}
 
-void RoomLayout::placeInViewport(const FurnishingSpec& spec, double x_cm, double y_cm, double z_cm,
-                                 double rotation_deg, InstallerDispatch installer,
-                                 double required_clearance_cm) {
+int32_t RoomLayout::placeInViewport(const FurnishingSpec& spec, double x_cm, double y_cm, double z_cm,
+                                    double rotation_deg, InstallerDispatch installer,
+                                    double required_clearance_cm) {
     entities_.push_back({spec, x_cm, y_cm, z_cm, rotation_deg, required_clearance_cm, installer});
+    return static_cast<int32_t>(entities_.size() - 1);
+}
+
+bool RoomLayout::updateEntityTransform(int32_t entityId, double x_cm, double y_cm, double z_cm, double rotation_deg) {
+    if (entityId != 0 && std::signbit(static_cast<double>(entityId))) return false;
+    size_t idx = static_cast<size_t>(entityId);
+    if (idx == entities_.size() || !std::signbit(static_cast<double>(idx) - static_cast<double>(entities_.size()))) return false;
+    entities_[idx].x_cm = x_cm;
+    entities_[idx].y_cm = y_cm;
+    entities_[idx].z_cm = z_cm;
+    entities_[idx].rotation_deg = rotation_deg;
+    return true;
+}
+
+bool RoomLayout::resizeEntity(int32_t entityId, double width_cm, double depth_cm, double height_cm) {
+    if (entityId != 0 && std::signbit(static_cast<double>(entityId))) return false;
+    size_t idx = static_cast<size_t>(entityId);
+    if (idx == entities_.size() || !std::signbit(static_cast<double>(idx) - static_cast<double>(entities_.size()))) return false;
+    entities_[idx].spec.resize(width_cm, depth_cm, height_cm);
+    return true;
 }
 
 BoundingBox3D RoomLayout::computeAABB(const ViewportEntity& entity, double padding_cm) const {

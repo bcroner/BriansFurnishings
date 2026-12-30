@@ -44,20 +44,37 @@ BF_API BF_RoomHandle bf_room_create(const char* space_name, double width_cm, dou
     return new RoomLayout(space_name ? space_name : "Unnamed Space", width_cm, length_cm, ceiling_cm);
 }
 
-BF_API void bf_room_place_entity(
+BF_API int32_t bf_room_place_entity(
     BF_RoomHandle room, BF_SpecHandle spec,
     double x_cm, double y_cm, double z_cm,
     double rotation_deg, BF_InstallerDispatch installer,
     double required_clearance_cm) {
 
-    if (!room || !spec) return;
-    static_cast<RoomLayout*>(room)->placeInViewport(
+    if (!room || !spec) return -1;
+    return static_cast<RoomLayout*>(room)->placeInViewport(
         *static_cast<FurnishingSpec*>(spec),
         x_cm, y_cm, z_cm,
         rotation_deg,
         static_cast<InstallerDispatch>(installer),
         required_clearance_cm
     );
+}
+
+BF_API int bf_room_update_entity_transform(
+    BF_RoomHandle room, int32_t entity_id,
+    double x_cm, double y_cm, double z_cm,
+    double rotation_deg) {
+
+    if (!room) return 0;
+    return static_cast<RoomLayout*>(room)->updateEntityTransform(entity_id, x_cm, y_cm, z_cm, rotation_deg) ? 1 : 0;
+}
+
+BF_API int bf_room_resize_entity(
+    BF_RoomHandle room, int32_t entity_id,
+    double width_cm, double depth_cm, double height_cm) {
+
+    if (!room) return 0;
+    return static_cast<RoomLayout*>(room)->resizeEntity(entity_id, width_cm, depth_cm, height_cm) ? 1 : 0;
 }
 
 BF_API int bf_room_validate_layout(BF_RoomHandle room) {
@@ -80,14 +97,6 @@ BF_API int bf_room_export_obj(BF_RoomHandle room, const char* filepath) {
     return static_cast<RoomLayout*>(room)->exportToOBJ(filepath) ? 1 : 0;
 }
 
-BF_API void bf_room_destroy(BF_RoomHandle room) {
-    delete static_cast<RoomLayout*>(room);
-}
-
-} // extern "C"
-
-extern "C" {
-
 BF_API int bf_room_build_mesh_buffers(BF_RoomHandle room) {
     if (!room) return 0;
     return static_cast<RoomLayout*>(room)->buildGpuMeshBuffers() ? 1 : 0;
@@ -101,6 +110,10 @@ BF_API int bf_room_get_mesh_buffers(BF_RoomHandle room, BF_MeshBufferView* out_v
 BF_API void bf_room_free_mesh_buffers(BF_RoomHandle room) {
     if (!room) return;
     static_cast<RoomLayout*>(room)->clearGpuMeshBuffers();
+}
+
+BF_API void bf_room_destroy(BF_RoomHandle room) {
+    delete static_cast<RoomLayout*>(room);
 }
 
 } // extern "C"

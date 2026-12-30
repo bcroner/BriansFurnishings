@@ -40,14 +40,12 @@ typedef enum {
     BF_INSTALL_HYBRID        = 2
 } BF_InstallerDispatch;
 
-// 32-byte interleaved GPU vertex (Positions in Meters, Flat Face Normals, Planar UVs)
 typedef struct {
     float px, py, pz;
     float nx, ny, nz;
     float u, v;
 } BF_GpuVertex;
 
-// Indexed draw call range for a single parametric sub-mesh
 typedef struct {
     char name[96];
     BF_MaterialType material;
@@ -55,7 +53,6 @@ typedef struct {
     uint32_t index_count;
 } BF_SubMeshRange;
 
-// Complete in-memory scene mesh payload for Metal / OpenGL VBO + IBO upload
 typedef struct {
     const BF_GpuVertex* vertices;
     uint32_t vertex_count;
@@ -76,13 +73,22 @@ BF_API void bf_spec_resize(BF_SpecHandle spec, double width_cm, double depth_cm,
 BF_API double bf_spec_get_volume_m3(BF_SpecHandle spec);
 BF_API void bf_spec_destroy(BF_SpecHandle spec);
 
-// Room Layout & Viewport Lifecycle
+// Room Layout & Live Viewport Gizmo Editing
 BF_API BF_RoomHandle bf_room_create(const char* space_name, double width_cm, double length_cm, double ceiling_cm);
-BF_API void bf_room_place_entity(
+BF_API int32_t bf_room_place_entity(
     BF_RoomHandle room, BF_SpecHandle spec,
     double x_cm, double y_cm, double z_cm,
     double rotation_deg, BF_InstallerDispatch installer,
     double required_clearance_cm);
+
+BF_API int bf_room_update_entity_transform(
+    BF_RoomHandle room, int32_t entity_id,
+    double x_cm, double y_cm, double z_cm,
+    double rotation_deg);
+
+BF_API int bf_room_resize_entity(
+    BF_RoomHandle room, int32_t entity_id,
+    double width_cm, double depth_cm, double height_cm);
 
 BF_API int bf_room_validate_layout(BF_RoomHandle room);
 BF_API void bf_room_print_manifest(BF_RoomHandle room);

@@ -3,6 +3,7 @@
 #include "BriansFurnishingsCAPI.h"
 #include <vector>
 #include <string>
+#include <cstdint>
 
 namespace BriansFurnishings {
 
@@ -26,16 +27,18 @@ class RoomLayout {
 public:
     RoomLayout(std::string spaceName, double width_cm, double length_cm, double ceiling_cm);
 
-    void placeInViewport(const FurnishingSpec& spec, double x_cm, double y_cm, double z_cm,
-                         double rotation_deg, InstallerDispatch installer,
-                         double required_clearance_cm = 0.0);
+    int32_t placeInViewport(const FurnishingSpec& spec, double x_cm, double y_cm, double z_cm,
+                            double rotation_deg, InstallerDispatch installer,
+                            double required_clearance_cm = 0.0);
+
+    bool updateEntityTransform(int32_t entityId, double x_cm, double y_cm, double z_cm, double rotation_deg);
+    bool resizeEntity(int32_t entityId, double width_cm, double depth_cm, double height_cm);
 
     bool validateSpatialLayout() const;
     void generateFactoryAndDispatchOrder() const;
     bool exportToJSON(const std::string& filepath) const;
     bool exportToOBJ(const std::string& filepath) const;
 
-    // In-memory GPU buffer generation & access
     bool buildGpuMeshBuffers();
     bool getGpuMeshView(BF_MeshBufferView* outView) const;
     void clearGpuMeshBuffers();
