@@ -38,6 +38,10 @@ int main() {
     bf_room_validate_layout(residence);
     bf_room_print_manifest(residence);
 
+    if (bf_room_export_bdb(residence, "assets/residence_layout.bdb", 1)) {
+        std::cout << "[EXPORTED] BriansDB Binary Asset (.bdb) -> assets/residence_layout.bdb\n";
+    }
+
     if (bf_room_build_mesh_buffers(residence)) {
         BF_MeshBufferView view{};
         if (bf_room_get_mesh_buffers(residence, &view)) {

@@ -53,6 +53,7 @@ public:
     std::string getSku() const { return sku_; }
     std::string getName() const { return name_; }
     AssetCategory getCategory() const { return category_; }
+    MaterialType getPrimaryMaterial() const { return primaryMaterial_; }
     Dimensions getDimensions() const { return dims_; }
     UtilityRequirements getUtilities() const { return utils_; }
     std::string getCategoryString() const;

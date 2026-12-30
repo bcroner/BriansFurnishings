@@ -526,4 +526,78 @@ void RoomLayout::clearGpuMeshBuffers() {
     gpuSubmeshes_.clear();
 }
 
+bool RoomLayout::exportToBDB(const std::string& filepath, bool includeGpuMesh) const {
+    std::ofstream out(filepath, std::ios::binary);
+    if (!out.is_open()) return false;
+
+    auto writeU8  = [&](uint8_t v)  { out.write(reinterpret_cast<const char*>(&v), sizeof(v)); };
+    auto writeI32 = [&](int32_t v)  { out.write(reinterpret_cast<const char*>(&v), sizeof(v)); };
+    auto writeU32 = [&](uint32_t v) { out.write(reinterpret_cast<const char*>(&v), sizeof(v)); };
+    auto writeF64 = [&](double v)   { out.write(reinterpret_cast<const char*>(&v), sizeof(v)); };
+    auto writeStr = [&](const std::string& s) {
+        uint32_t len = static_cast<uint32_t>(s.size());
+        writeU32(len);
+        if (len != 0) out.write(s.data(), len);
+    };
+
+    // 1. BriansDB Header ("BDB1" magic + schema v1)
+    const char magic[4] = { 'B', 'D', 'B', '1' };
+    out.write(magic, 4);
+    writeU32(1); // Format Version 1
+    writeStr(spaceName_);
+    writeF64(width_cm_);
+    writeF64(length_cm_);
+    writeF64(ceiling_cm_);
+    writeU32(static_cast<uint32_t>(entities_.size()));
+
+    // 2. Parametric Furnishing & MEP Records
+    for (const auto& e : entities_) {
+        Dimensions d = e.spec.getDimensions();
+        UtilityRequirements u = e.spec.getUtilities();
+
+        writeStr(e.spec.getSku());
+        writeStr(e.spec.getName());
+        writeU8(static_cast<uint8_t>(e.spec.getCategory()));
+        writeU8(static_cast<uint8_t>(e.spec.getPrimaryMaterial()));
+        writeU8(static_cast<uint8_t>(e.installer));
+
+        writeF64(d.width_cm);
+        writeF64(d.depth_cm);
+        writeF64(d.height_cm);
+
+        writeF64(e.x_cm);
+        writeF64(e.y_cm);
+        writeF64(e.z_cm);
+        writeF64(e.rotation_deg);
+        writeF64(e.required_clearance_cm);
+
+        writeU8(u.requiresWaterSupply ? 1 : 0);
+        writeU8(u.requiresDrainage ? 1 : 0);
+        writeI32(static_cast<int32_t>(u.voltage));
+        writeF64(u.amperage);
+    }
+
+    // 3. Optional Embedded GPU Geometry Payload
+    if (includeGpuMesh) {
+        RoomLayout tempCopy(*this);
+        tempCopy.buildGpuMeshBuffers();
+        BF_MeshBufferView view{};
+        if (tempCopy.getGpuMeshView(&view)) {
+            writeU8(1); // Has embedded GPU mesh
+            writeU32(view.vertex_count);
+            writeU32(view.index_count);
+            writeU32(view.submesh_count);
+            out.write(reinterpret_cast<const char*>(view.vertices), view.vertex_count * sizeof(BF_GpuVertex));
+            out.write(reinterpret_cast<const char*>(view.indices), view.index_count * sizeof(uint32_t));
+            out.write(reinterpret_cast<const char*>(view.submeshes), view.submesh_count * sizeof(BF_SubMeshRange));
+        } else {
+            writeU8(0);
+        }
+    } else {
+        writeU8(0);
+    }
+
+    return out.good();
+}
+
 } // namespace BriansFurnishings

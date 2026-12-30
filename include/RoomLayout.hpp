@@ -38,6 +38,7 @@ public:
     void generateFactoryAndDispatchOrder() const;
     bool exportToJSON(const std::string& filepath) const;
     bool exportToOBJ(const std::string& filepath) const;
+    bool exportToBDB(const std::string& filepath, bool includeGpuMesh = true) const;
 
     bool buildGpuMeshBuffers();
     bool getGpuMeshView(BF_MeshBufferView* outView) const;
