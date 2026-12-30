@@ -5,12 +5,19 @@
 
 namespace BriansFurnishings {
 
+struct BoundingBox3D {
+    double minX, maxX;
+    double minY, maxY;
+    double minZ, maxZ;
+};
+
 struct ViewportEntity {
     FurnishingSpec spec;
     double x_cm;
     double y_cm;
     double z_cm;
     double rotation_deg;
+    double required_clearance_cm;
     InstallerDispatch installer;
 };
 
@@ -19,10 +26,19 @@ public:
     RoomLayout(std::string spaceName, double width_cm, double length_cm, double ceiling_cm);
 
     void placeInViewport(const FurnishingSpec& spec, double x_cm, double y_cm, double z_cm,
-                         double rotation_deg, InstallerDispatch installer);
+                         double rotation_deg, InstallerDispatch installer,
+                         double required_clearance_cm = 0.0);
+
+    bool validateSpatialLayout() const;
     void generateFactoryAndDispatchOrder() const;
+    bool exportToJSON(const std::string& filepath) const;
+    bool exportToOBJ(const std::string& filepath) const;
 
 private:
+    BoundingBox3D computeAABB(const ViewportEntity& entity, double padding_cm = 0.0) const;
+    static bool boxesOverlap(const BoundingBox3D& a, const BoundingBox3D& b);
+    static std::string getInstallerString(InstallerDispatch installer);
+
     std::string spaceName_;
     double width_cm_;
     double length_cm_;

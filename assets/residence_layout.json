@@ -1,0 +1,51 @@
+{
+  "license": "GNU AGPLv3",
+  "spaceName": "Custom Smart Residence - Kitchen & Bath Wing",
+  "dimensions_cm": { "width": 650.00, "length": 480.00, "ceiling": 305.00 },
+  "entities": [
+    {
+      "sku": "BF-APP-901",
+      "name": "Bespoke Dual-Zone Smart Refrigerator",
+      "category": "APPLIANCE",
+      "material": "316 Stainless Steel",
+      "dimensions_cm": { "width": 91.40, "depth": 61.00, "height": 213.40 },
+      "transform": { "x": 50.00, "y": 0.00, "z": 30.00, "rotation_deg": 0.00 },
+      "required_clearance_cm": 80.00,
+      "utilities": { "water": true, "drain": false, "voltage": 120, "amperage": 15.00 },
+      "installer": "Hybrid (BriansTrades + Grab-a-Bot)"
+    },
+    {
+      "sku": "BF-PLM-404",
+      "name": "CNC-Milled Integrated Basin & Touchless Faucet",
+      "category": "PLUMBING",
+      "material": "Brushed Brass",
+      "dimensions_cm": { "width": 84.00, "depth": 56.00, "height": 25.00 },
+      "transform": { "x": 180.00, "y": 88.00, "z": 30.00, "rotation_deg": 0.00 },
+      "required_clearance_cm": 60.00,
+      "utilities": { "water": true, "drain": true, "voltage": 120, "amperage": 2.00 },
+      "installer": "BriansTrades Certified Specialist"
+    },
+    {
+      "sku": "BF-PLM-102",
+      "name": "Wall-Hung Smart Bidet Toilet",
+      "category": "PLUMBING",
+      "material": "Vitreous China",
+      "dimensions_cm": { "width": 38.00, "depth": 56.00, "height": 40.00 },
+      "transform": { "x": 580.00, "y": 15.00, "z": 410.00, "rotation_deg": 270.00 },
+      "required_clearance_cm": 60.00,
+      "utilities": { "water": true, "drain": true, "voltage": 120, "amperage": 10.00 },
+      "installer": "BriansTrades Certified Specialist"
+    },
+    {
+      "sku": "BF-FRN-710",
+      "name": "Parametric Cantilevered Prep Island",
+      "category": "FURNITURE",
+      "material": "Solid Walnut",
+      "dimensions_cm": { "width": 280.00, "depth": 110.00, "height": 91.50 },
+      "transform": { "x": 220.00, "y": 0.00, "z": 210.00, "rotation_deg": 0.00 },
+      "required_clearance_cm": 90.00,
+      "utilities": { "water": false, "drain": false, "voltage": 0, "amperage": 0.00 },
+      "installer": "Grab-a-Bot Autonomous Unit"
+    }
+  ]
+}

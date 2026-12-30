@@ -1,4 +1,5 @@
 #include "RoomLayout.hpp"
+#include <iostream>
 
 using namespace BriansFurnishings;
 
@@ -20,11 +21,20 @@ int main() {
     FurnishingSpec island("BF-FRN-710", "Parametric Cantilevered Prep Island", AssetCategory::Furniture,
                           {280.0, 110.0, 91.5}, MaterialType::SolidWalnut);
 
-    residence.placeInViewport(fridge, 50.0, 0.0, 30.0, 0.0, InstallerDispatch::HybridTeam);
-    residence.placeInViewport(sink, 180.0, 88.0, 30.0, 0.0, InstallerDispatch::BriansTradesHuman);
-    residence.placeInViewport(toilet, 580.0, 15.0, 410.0, 270.0, InstallerDispatch::BriansTradesHuman);
-    residence.placeInViewport(island, 220.0, 0.0, 210.0, 0.0, InstallerDispatch::GrabABotAutonomous);
+    residence.placeInViewport(fridge, 50.0, 0.0, 30.0, 0.0, InstallerDispatch::HybridTeam, 80.0);
+    residence.placeInViewport(sink, 180.0, 88.0, 30.0, 0.0, InstallerDispatch::BriansTradesHuman, 60.0);
+    residence.placeInViewport(toilet, 580.0, 15.0, 410.0, 270.0, InstallerDispatch::BriansTradesHuman, 60.0);
+    residence.placeInViewport(island, 220.0, 0.0, 210.0, 0.0, InstallerDispatch::GrabABotAutonomous, 90.0);
 
+    residence.validateSpatialLayout();
     residence.generateFactoryAndDispatchOrder();
+
+    if (residence.exportToJSON("assets/residence_layout.json")) {
+        std::cout << "[EXPORTED] Scene & Factory JSON -> assets/residence_layout.json\n";
+    }
+    if (residence.exportToOBJ("assets/residence_layout.obj")) {
+        std::cout << "[EXPORTED] 3D Viewport Mesh (.obj) -> assets/residence_layout.obj\n";
+    }
+
     return 0;
 }

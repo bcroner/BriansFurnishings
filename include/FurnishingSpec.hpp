@@ -6,17 +6,17 @@ namespace BriansFurnishings {
 
 enum class AssetCategory {
     Furniture,
-    PlumbingFixture, // Toilets, sinks, faucets, tubs
-    Appliance,       // Refrigerators, ranges, smart hubs
-    Cabinetry        // Custom millwork & enclosures
+    PlumbingFixture,
+    Appliance,
+    Cabinetry
 };
 
 enum class MaterialType {
     SolidWalnut,
     BrushedAluminum,
-    VitreousChina,   // Toilets / sinks
-    BrushedBrass,    // Faucets / hardware
-    StainlessSteel,  // Appliances / commercial sinks
+    VitreousChina,
+    BrushedBrass,
+    StainlessSteel,
     TemperedGlass,
     CarbonFiber
 };
@@ -36,7 +36,7 @@ struct Dimensions {
 struct UtilityRequirements {
     bool requiresWaterSupply = false;
     bool requiresDrainage = false;
-    int voltage = 0; // 0, 120, or 240
+    int voltage = 0;
     double amperage = 0.0;
 };
 
@@ -49,8 +49,13 @@ public:
     void resize(double width_cm, double depth_cm, double height_cm);
     double calculateVolumeCubicMeters() const;
     std::string exportManufacturingSchematic() const;
+
+    std::string getSku() const { return sku_; }
     std::string getName() const { return name_; }
+    Dimensions getDimensions() const { return dims_; }
     UtilityRequirements getUtilities() const { return utils_; }
+    std::string getCategoryString() const;
+    std::string getMaterialString() const;
 
 private:
     std::string sku_;

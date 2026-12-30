@@ -18,30 +18,34 @@ double FurnishingSpec::calculateVolumeCubicMeters() const {
     return (dims_.width_cm * dims_.depth_cm * dims_.height_cm) / 1000000.0;
 }
 
-std::string FurnishingSpec::exportManufacturingSchematic() const {
-    std::string catStr;
+std::string FurnishingSpec::getCategoryString() const {
     switch (category_) {
-        case AssetCategory::Furniture: catStr = "FURNITURE"; break;
-        case AssetCategory::PlumbingFixture: catStr = "PLUMBING"; break;
-        case AssetCategory::Appliance: catStr = "APPLIANCE"; break;
-        case AssetCategory::Cabinetry: catStr = "CABINETRY"; break;
+        case AssetCategory::Furniture: return "FURNITURE";
+        case AssetCategory::PlumbingFixture: return "PLUMBING";
+        case AssetCategory::Appliance: return "APPLIANCE";
+        case AssetCategory::Cabinetry: return "CABINETRY";
     }
+    return "UNKNOWN";
+}
 
-    std::string matStr;
+std::string FurnishingSpec::getMaterialString() const {
     switch (primaryMaterial_) {
-        case MaterialType::SolidWalnut: matStr = "Solid Walnut"; break;
-        case MaterialType::BrushedAluminum: matStr = "Brushed Aluminum"; break;
-        case MaterialType::VitreousChina: matStr = "Vitreous China"; break;
-        case MaterialType::BrushedBrass: matStr = "Brushed Brass"; break;
-        case MaterialType::StainlessSteel: matStr = "316 Stainless Steel"; break;
-        case MaterialType::TemperedGlass: matStr = "Tempered Glass"; break;
-        case MaterialType::CarbonFiber: matStr = "Carbon Fiber"; break;
+        case MaterialType::SolidWalnut: return "Solid Walnut";
+        case MaterialType::BrushedAluminum: return "Brushed Aluminum";
+        case MaterialType::VitreousChina: return "Vitreous China";
+        case MaterialType::BrushedBrass: return "Brushed Brass";
+        case MaterialType::StainlessSteel: return "316 Stainless Steel";
+        case MaterialType::TemperedGlass: return "Tempered Glass";
+        case MaterialType::CarbonFiber: return "Carbon Fiber";
     }
+    return "Unknown";
+}
 
+std::string FurnishingSpec::exportManufacturingSchematic() const {
     std::ostringstream oss;
-    oss << "[" << catStr << " | " << sku_ << "] " << name_
+    oss << "[" << getCategoryString() << " | " << sku_ << "] " << name_
         << " | CAD Dims: " << dims_.width_cm << "x" << dims_.depth_cm << "x" << dims_.height_cm << " cm"
-        << " | Mat: " << matStr
+        << " | Mat: " << getMaterialString()
         << " | Vol: " << std::fixed << std::setprecision(3) << calculateVolumeCubicMeters() << " m^3";
 
     if (utils_.requiresWaterSupply || utils_.requiresDrainage || utils_.voltage > 0) {
