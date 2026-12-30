@@ -1,0 +1,87 @@
+#include "BriansFurnishingsCAPI.h"
+#include "FurnishingSpec.hpp"
+#include "RoomLayout.hpp"
+
+using namespace BriansFurnishings;
+
+extern "C" {
+
+BF_API BF_SpecHandle bf_spec_create(
+    const char* sku, const char* name, BF_AssetCategory category,
+    double width_cm, double depth_cm, double height_cm,
+    BF_MaterialType material,
+    int requires_water, int requires_drain, int voltage, double amperage) {
+
+    auto cat = static_cast<AssetCategory>(category);
+    auto mat = static_cast<MaterialType>(material);
+    UtilityRequirements utils{requires_water != 0, requires_drain != 0, voltage, amperage};
+
+    return new FurnishingSpec(
+        sku ? sku : "",
+        name ? name : "",
+        cat,
+        {width_cm, depth_cm, height_cm},
+        mat,
+        utils
+    );
+}
+
+BF_API void bf_spec_resize(BF_SpecHandle spec, double width_cm, double depth_cm, double height_cm) {
+    if (!spec) return;
+    static_cast<FurnishingSpec*>(spec)->resize(width_cm, depth_cm, height_cm);
+}
+
+BF_API double bf_spec_get_volume_m3(BF_SpecHandle spec) {
+    if (!spec) return 0.0;
+    return static_cast<FurnishingSpec*>(spec)->calculateVolumeCubicMeters();
+}
+
+BF_API void bf_spec_destroy(BF_SpecHandle spec) {
+    delete static_cast<FurnishingSpec*>(spec);
+}
+
+BF_API BF_RoomHandle bf_room_create(const char* space_name, double width_cm, double length_cm, double ceiling_cm) {
+    return new RoomLayout(space_name ? space_name : "Unnamed Space", width_cm, length_cm, ceiling_cm);
+}
+
+BF_API void bf_room_place_entity(
+    BF_RoomHandle room, BF_SpecHandle spec,
+    double x_cm, double y_cm, double z_cm,
+    double rotation_deg, BF_InstallerDispatch installer,
+    double required_clearance_cm) {
+
+    if (!room || !spec) return;
+    static_cast<RoomLayout*>(room)->placeInViewport(
+        *static_cast<FurnishingSpec*>(spec),
+        x_cm, y_cm, z_cm,
+        rotation_deg,
+        static_cast<InstallerDispatch>(installer),
+        required_clearance_cm
+    );
+}
+
+BF_API int bf_room_validate_layout(BF_RoomHandle room) {
+    if (!room) return 0;
+    return static_cast<RoomLayout*>(room)->validateSpatialLayout() ? 1 : 0;
+}
+
+BF_API void bf_room_print_manifest(BF_RoomHandle room) {
+    if (!room) return;
+    static_cast<RoomLayout*>(room)->generateFactoryAndDispatchOrder();
+}
+
+BF_API int bf_room_export_json(BF_RoomHandle room, const char* filepath) {
+    if (!room || !filepath) return 0;
+    return static_cast<RoomLayout*>(room)->exportToJSON(filepath) ? 1 : 0;
+}
+
+BF_API int bf_room_export_obj(BF_RoomHandle room, const char* filepath) {
+    if (!room || !filepath) return 0;
+    return static_cast<RoomLayout*>(room)->exportToOBJ(filepath) ? 1 : 0;
+}
+
+BF_API void bf_room_destroy(BF_RoomHandle room) {
+    delete static_cast<RoomLayout*>(room);
+}
+
+} // extern "C"

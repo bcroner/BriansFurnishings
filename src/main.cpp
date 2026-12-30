@@ -1,40 +1,55 @@
-#include "RoomLayout.hpp"
+#include "BriansFurnishingsCAPI.h"
 #include <iostream>
 
-using namespace BriansFurnishings;
-
 int main() {
-    RoomLayout residence("Custom Smart Residence - Kitchen & Bath Wing", 650.0, 480.0, 305.0);
+    BF_RoomHandle residence = bf_room_create(
+        "Custom Smart Residence - Kitchen & Bath Wing", 650.0, 480.0, 305.0
+    );
 
-    FurnishingSpec fridge("BF-APP-901", "Bespoke Dual-Zone Smart Refrigerator", AssetCategory::Appliance,
-                          {91.4, 61.0, 213.4}, MaterialType::StainlessSteel,
-                          {true, false, 120, 15.0});
+    BF_SpecHandle fridge = bf_spec_create(
+        "BF-APP-901", "Bespoke Dual-Zone Smart Refrigerator", BF_CAT_APPLIANCE,
+        91.4, 61.0, 213.4, BF_MAT_STAINLESS_STEEL,
+        1, 0, 120, 15.0
+    );
 
-    FurnishingSpec sink("BF-PLM-404", "CNC-Milled Integrated Basin & Touchless Faucet", AssetCategory::PlumbingFixture,
-                        {84.0, 56.0, 25.0}, MaterialType::BrushedBrass,
-                        {true, true, 120, 2.0});
+    BF_SpecHandle sink = bf_spec_create(
+        "BF-PLM-404", "CNC-Milled Integrated Basin & Touchless Faucet", BF_CAT_PLUMBING,
+        84.0, 56.0, 25.0, BF_MAT_BRUSHED_BRASS,
+        1, 1, 120, 2.0
+    );
 
-    FurnishingSpec toilet("BF-PLM-102", "Wall-Hung Smart Bidet Toilet", AssetCategory::PlumbingFixture,
-                          {38.0, 56.0, 40.0}, MaterialType::VitreousChina,
-                          {true, true, 120, 10.0});
+    BF_SpecHandle toilet = bf_spec_create(
+        "BF-PLM-102", "Wall-Hung Smart Bidet Toilet", BF_CAT_PLUMBING,
+        38.0, 56.0, 40.0, BF_MAT_VITREOUS_CHINA,
+        1, 1, 120, 10.0
+    );
 
-    FurnishingSpec island("BF-FRN-710", "Parametric Cantilevered Prep Island", AssetCategory::Furniture,
-                          {280.0, 110.0, 91.5}, MaterialType::SolidWalnut);
+    BF_SpecHandle island = bf_spec_create(
+        "BF-FRN-710", "Parametric Cantilevered Prep Island", BF_CAT_FURNITURE,
+        280.0, 110.0, 91.5, BF_MAT_SOLID_WALNUT,
+        0, 0, 0, 0.0
+    );
 
-    residence.placeInViewport(fridge, 50.0, 0.0, 30.0, 0.0, InstallerDispatch::HybridTeam, 80.0);
-    residence.placeInViewport(sink, 180.0, 88.0, 30.0, 0.0, InstallerDispatch::BriansTradesHuman, 60.0);
-    residence.placeInViewport(toilet, 580.0, 15.0, 410.0, 270.0, InstallerDispatch::BriansTradesHuman, 60.0);
-    residence.placeInViewport(island, 220.0, 0.0, 210.0, 0.0, InstallerDispatch::GrabABotAutonomous, 90.0);
+    bf_room_place_entity(residence, fridge, 50.0, 0.0, 30.0, 0.0, BF_INSTALL_HYBRID, 80.0);
+    bf_room_place_entity(residence, sink, 180.0, 88.0, 30.0, 0.0, BF_INSTALL_BRIANS_TRADES, 60.0);
+    bf_room_place_entity(residence, toilet, 580.0, 15.0, 410.0, 270.0, BF_INSTALL_BRIANS_TRADES, 60.0);
+    bf_room_place_entity(residence, island, 220.0, 0.0, 210.0, 0.0, BF_INSTALL_GRAB_A_BOT, 90.0);
 
-    residence.validateSpatialLayout();
-    residence.generateFactoryAndDispatchOrder();
+    bf_room_validate_layout(residence);
+    bf_room_print_manifest(residence);
 
-    if (residence.exportToJSON("assets/residence_layout.json")) {
+    if (bf_room_export_json(residence, "assets/residence_layout.json")) {
         std::cout << "[EXPORTED] Scene & Factory JSON -> assets/residence_layout.json\n";
     }
-    if (residence.exportToOBJ("assets/residence_layout.obj")) {
+    if (bf_room_export_obj(residence, "assets/residence_layout.obj")) {
         std::cout << "[EXPORTED] 3D Viewport Mesh (.obj) -> assets/residence_layout.obj\n";
     }
+
+    bf_spec_destroy(fridge);
+    bf_spec_destroy(sink);
+    bf_spec_destroy(toilet);
+    bf_spec_destroy(island);
+    bf_room_destroy(residence);
 
     return 0;
 }
