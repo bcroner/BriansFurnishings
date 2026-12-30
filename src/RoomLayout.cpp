@@ -307,3 +307,203 @@ bool RoomLayout::exportToOBJ(const std::string& filepath) const {
 }
 
 } // namespace BriansFurnishings
+
+namespace {
+
+BF_MaterialType parseMaterialEnum(const std::string& matStr) {
+    if (matStr == "Solid Walnut") return BF_MAT_SOLID_WALNUT;
+    if (matStr == "Brushed Aluminum") return BF_MAT_BRUSHED_ALUMINUM;
+    if (matStr == "Vitreous China") return BF_MAT_VITREOUS_CHINA;
+    if (matStr == "Brushed Brass") return BF_MAT_BRUSHED_BRASS;
+    if (matStr == "316 Stainless Steel") return BF_MAT_STAINLESS_STEEL;
+    if (matStr == "Tempered Glass") return BF_MAT_TEMPERED_GLASS;
+    if (matStr == "Carbon Fiber") return BF_MAT_CARBON_FIBER;
+    return BF_MAT_SOLID_WALNUT;
+}
+
+void appendTriangulatedBox(
+    std::vector<BF_GpuVertex>& verts,
+    std::vector<uint32_t>& indices,
+    std::vector<BF_SubMeshRange>& submeshes,
+    const std::string& partName,
+    BF_MaterialType mat,
+    double minX, double maxX, double minY, double maxY, double minZ, double maxZ) {
+
+    float x0 = static_cast<float>(minX / 100.0);
+    float x1 = static_cast<float>(maxX / 100.0);
+    float y0 = static_cast<float>(minY / 100.0);
+    float y1 = static_cast<float>(maxY / 100.0);
+    float z0 = static_cast<float>(minZ / 100.0);
+    float z1 = static_cast<float>(maxZ / 100.0);
+
+    float dx = x1 - x0;
+    float dy = y1 - y0;
+    float dz = z1 - z0;
+
+    uint32_t indexStart = static_cast<uint32_t>(indices.size());
+
+    auto pushQuad = [&](
+        float p0x, float p0y, float p0z,
+        float p1x, float p1y, float p1z,
+        float p2x, float p2y, float p2z,
+        float p3x, float p3y, float p3z,
+        float nx, float ny, float nz,
+        float uMax, float vMax) {
+
+        uint32_t base = static_cast<uint32_t>(verts.size());
+        verts.push_back({p0x, p0y, p0z, nx, ny, nz, 0.0f, 0.0f});
+        verts.push_back({p1x, p1y, p1z, nx, ny, nz, uMax, 0.0f});
+        verts.push_back({p2x, p2y, p2z, nx, ny, nz, uMax, vMax});
+        verts.push_back({p3x, p3y, p3z, nx, ny, nz, 0.0f, vMax});
+
+        indices.push_back(base + 0);
+        indices.push_back(base + 1);
+        indices.push_back(base + 2);
+        indices.push_back(base + 0);
+        indices.push_back(base + 2);
+        indices.push_back(base + 3);
+    };
+
+    pushQuad(x0, y0, z1,  x1, y0, z1,  x1, y1, z1,  x0, y1, z1,   0.0f,  0.0f,  1.0f, dx, dy);
+    pushQuad(x1, y0, z0,  x0, y0, z0,  x0, y1, z0,  x1, y1, z0,   0.0f,  0.0f, -1.0f, dx, dy);
+    pushQuad(x1, y0, z1,  x1, y0, z0,  x1, y1, z0,  x1, y1, z1,   1.0f,  0.0f,  0.0f, dz, dy);
+    pushQuad(x0, y0, z0,  x0, y0, z1,  x0, y1, z1,  x0, y1, z0,  -1.0f,  0.0f,  0.0f, dz, dy);
+    pushQuad(x0, y1, z1,  x1, y1, z1,  x1, y1, z0,  x0, y1, z0,   0.0f,  1.0f,  0.0f, dx, dz);
+    pushQuad(x0, y0, z0,  x1, y0, z0,  x1, y0, z1,  x0, y0, z1,   0.0f, -1.0f,  0.0f, dx, dz);
+
+    BF_SubMeshRange range{};
+    size_t copyLen = std::min(partName.size(), sizeof(range.name) - 1);
+    for (size_t k = 0; k != copyLen; ++k) {
+        range.name[k] = partName[k];
+    }
+    range.name[copyLen] = '\0';
+    range.material = mat;
+    range.index_offset = indexStart;
+    range.index_count = static_cast<uint32_t>(indices.size()) - indexStart;
+    submeshes.push_back(range);
+}
+
+} // namespace
+
+namespace BriansFurnishings {
+
+bool RoomLayout::buildGpuMeshBuffers() {
+    clearGpuMeshBuffers();
+
+    auto sanitize = [](std::string s) {
+        for (char& c : s) {
+            if (c == ' ' || c == '&' || c == '-' || c == '/') c = '_';
+        }
+        return s;
+    };
+
+    auto emitBox = [&](const std::string& partName, BF_MaterialType mat,
+                       double minX, double maxX, double minY, double maxY, double minZ, double maxZ) {
+        appendTriangulatedBox(gpuVertices_, gpuIndices_, gpuSubmeshes_, partName, mat,
+                              minX, maxX, minY, maxY, minZ, maxZ);
+    };
+
+    emitBox("Room_Floor_Slab", BF_MAT_FLOOR, 0.0, width_cm_, -10.0, 0.0, 0.0, length_cm_);
+    emitBox("Room_Wall_North", BF_MAT_WALL, -15.0, width_cm_, 0.0, ceiling_cm_, -15.0, 0.0);
+    emitBox("Room_Wall_West", BF_MAT_WALL, -15.0, 0.0, 0.0, ceiling_cm_, 0.0, length_cm_);
+
+    for (const auto& e : entities_) {
+        BoundingBox3D b = computeAABB(e, 0.0);
+        std::string prefix = sanitize(e.spec.getSku() + "_" + e.spec.getName());
+        BF_MaterialType mat = parseMaterialEnum(e.spec.getMaterialString());
+        AssetCategory cat = e.spec.getCategory();
+        std::string nameLower = e.spec.getName();
+
+        double w = b.maxX - b.minX;
+        double h = b.maxY - b.minY;
+        double d = b.maxZ - b.minZ;
+
+        if (cat == AssetCategory::Furniture) {
+            double topThick = std::min(6.0, h * 0.10);
+            double apronH = std::min(8.0, h * 0.12);
+            double legW = std::min(8.0, std::min(w, d) * 0.12);
+            double inset = legW * 0.6;
+            double legTopY = b.maxY - topThick;
+
+            emitBox(prefix + "_Tabletop", mat, b.minX, b.maxX, legTopY, b.maxY, b.minZ, b.maxZ);
+            emitBox(prefix + "_Apron_Frame", mat, b.minX + inset, b.maxX - inset, legTopY - apronH, legTopY, b.minZ + inset, b.maxZ - inset);
+            emitBox(prefix + "_Leg_NW", mat, b.minX + inset, b.minX + inset + legW, b.minY, legTopY, b.minZ + inset, b.minZ + inset + legW);
+            emitBox(prefix + "_Leg_NE", mat, b.maxX - inset - legW, b.maxX - inset, b.minY, legTopY, b.minZ + inset, b.minZ + inset + legW);
+            emitBox(prefix + "_Leg_SW", mat, b.minX + inset, b.minX + inset + legW, b.minY, legTopY, b.maxZ - inset - legW, b.maxZ - inset);
+            emitBox(prefix + "_Leg_SE", mat, b.maxX - inset - legW, b.maxX - inset, b.minY, legTopY, b.maxZ - inset - legW, b.maxZ - inset);
+
+        } else if (cat == AssetCategory::PlumbingFixture && nameLower.find("Toilet") != std::string::npos) {
+            double baseH = h * 0.45;
+            double bowlH = h * 0.40;
+            double tankD = d * 0.30;
+            emitBox(prefix + "_Pedestal_Base", mat, b.minX + w * 0.22, b.maxX - w * 0.22, b.minY, b.minY + baseH, b.minZ + d * 0.15, b.maxZ - d * 0.15);
+            emitBox(prefix + "_Bowl_Body", mat, b.minX + w * 0.08, b.maxX - w * 0.08, b.minY + baseH, b.minY + baseH + bowlH, b.minZ + tankD, b.maxZ);
+            emitBox(prefix + "_Seat_Ring", BF_MAT_CHROME_HARDWARE, b.minX + w * 0.10, b.maxX - w * 0.10, b.minY + baseH + bowlH, b.minY + baseH + bowlH + 2.5, b.minZ + tankD + 2.0, b.maxZ - 1.5);
+            emitBox(prefix + "_Cistern_Tank", mat, b.minX + w * 0.05, b.maxX - w * 0.05, b.minY + baseH, b.maxY, b.minZ, b.minZ + tankD);
+
+        } else if (cat == AssetCategory::PlumbingFixture) {
+            double rim = 5.0;
+            double floorThick = 3.0;
+            double deckRear = 10.0;
+            double midX = (b.minX + b.maxX) * 0.5;
+            double fz = b.minZ + deckRear * 0.5;
+
+            emitBox(prefix + "_Basin_Bottom", mat, b.minX, b.maxX, b.minY, b.minY + floorThick, b.minZ, b.maxZ);
+            emitBox(prefix + "_Basin_Wall_Rear", mat, b.minX, b.maxX, b.minY + floorThick, b.maxY, b.minZ, b.minZ + deckRear);
+            emitBox(prefix + "_Basin_Wall_Front", mat, b.minX, b.maxX, b.minY + floorThick, b.maxY, b.maxZ - rim, b.maxZ);
+            emitBox(prefix + "_Basin_Wall_Left", mat, b.minX, b.minX + rim, b.minY + floorThick, b.maxY, b.minZ + deckRear, b.maxZ - rim);
+            emitBox(prefix + "_Basin_Wall_Right", mat, b.maxX - rim, b.maxX, b.minY + floorThick, b.maxY, b.minZ + deckRear, b.maxZ - rim);
+
+            emitBox(prefix + "_Faucet_Stem", BF_MAT_CHROME_HARDWARE, midX - 2.0, midX + 2.0, b.maxY, b.maxY + 26.0, fz - 2.0, fz + 2.0);
+            emitBox(prefix + "_Faucet_Spout", BF_MAT_CHROME_HARDWARE, midX - 1.5, midX + 1.5, b.maxY + 23.0, b.maxY + 26.0, fz + 2.0, fz + 18.0);
+            emitBox(prefix + "_Faucet_Aerator", BF_MAT_CHROME_HARDWARE, midX - 1.5, midX + 1.5, b.maxY + 19.0, b.maxY + 23.0, fz + 15.0, fz + 18.0);
+            emitBox(prefix + "_Faucet_Handle", BF_MAT_CHROME_HARDWARE, midX + 5.0, midX + 8.0, b.maxY, b.maxY + 9.0, fz - 1.5, fz + 1.5);
+
+        } else if (cat == AssetCategory::Appliance) {
+            double doorThick = 5.0;
+            double bodyMaxZ = b.maxZ - doorThick;
+            double splitY = b.minY + h * 0.30;
+            double midX = (b.minX + b.maxX) * 0.5;
+
+            emitBox(prefix + "_Chassis", mat, b.minX, b.maxX, b.minY, b.maxY, b.minZ, bodyMaxZ);
+            emitBox(prefix + "_Freezer_Drawer", mat, b.minX + 0.5, b.maxX - 0.5, b.minY + 1.0, splitY - 1.0, bodyMaxZ, b.maxZ);
+            emitBox(prefix + "_Door_Left", mat, b.minX + 0.5, midX - 0.4, splitY + 1.0, b.maxY - 0.5, bodyMaxZ, b.maxZ);
+            emitBox(prefix + "_Door_Right", mat, midX + 0.4, b.maxX - 0.5, splitY + 1.0, b.maxY - 0.5, bodyMaxZ, b.maxZ);
+            emitBox(prefix + "_Handle_Left", BF_MAT_CHROME_HARDWARE, midX - 5.0, midX - 3.0, splitY + 18.0, b.maxY - 25.0, b.maxZ, b.maxZ + 3.5);
+            emitBox(prefix + "_Handle_Right", BF_MAT_CHROME_HARDWARE, midX + 3.0, midX + 5.0, splitY + 18.0, b.maxY - 25.0, b.maxZ, b.maxZ + 3.5);
+            emitBox(prefix + "_Handle_Freezer", BF_MAT_CHROME_HARDWARE, b.minX + 15.0, b.maxX - 15.0, splitY - 6.0, splitY - 4.0, b.maxZ, b.maxZ + 3.5);
+
+        } else {
+            double toeH = 10.0;
+            double doorThick = 2.2;
+            double midX = (b.minX + b.maxX) * 0.5;
+            emitBox(prefix + "_Toe_Kick", mat, b.minX, b.maxX, b.minY, b.minY + toeH, b.minZ, b.maxZ - 6.0);
+            emitBox(prefix + "_Carcass", mat, b.minX, b.maxX, b.minY + toeH, b.maxY, b.minZ, b.maxZ - doorThick);
+            emitBox(prefix + "_Cabinet_Door_L", mat, b.minX + 0.3, midX - 0.3, b.minY + toeH + 0.3, b.maxY - 0.3, b.maxZ - doorThick, b.maxZ);
+            emitBox(prefix + "_Cabinet_Door_R", mat, midX + 0.3, b.maxX - 0.3, b.minY + toeH + 0.3, b.maxY - 0.3, b.maxZ - doorThick, b.maxZ);
+            emitBox(prefix + "_Pull_L", BF_MAT_CHROME_HARDWARE, midX - 4.5, midX - 3.0, b.maxY - 18.0, b.maxY - 6.0, b.maxZ, b.maxZ + 2.5);
+            emitBox(prefix + "_Pull_R", BF_MAT_CHROME_HARDWARE, midX + 3.0, midX + 4.5, b.maxY - 18.0, b.maxY - 6.0, b.maxZ, b.maxZ + 2.5);
+        }
+    }
+
+    return !gpuVertices_.empty();
+}
+
+bool RoomLayout::getGpuMeshView(BF_MeshBufferView* outView) const {
+    if (!outView || gpuVertices_.empty()) return false;
+    outView->vertices = gpuVertices_.data();
+    outView->vertex_count = static_cast<uint32_t>(gpuVertices_.size());
+    outView->indices = gpuIndices_.data();
+    outView->index_count = static_cast<uint32_t>(gpuIndices_.size());
+    outView->submeshes = gpuSubmeshes_.data();
+    outView->submesh_count = static_cast<uint32_t>(gpuSubmeshes_.size());
+    return true;
+}
+
+void RoomLayout::clearGpuMeshBuffers() {
+    gpuVertices_.clear();
+    gpuIndices_.clear();
+    gpuSubmeshes_.clear();
+}
+
+} // namespace BriansFurnishings

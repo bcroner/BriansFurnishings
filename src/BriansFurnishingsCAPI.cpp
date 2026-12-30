@@ -85,3 +85,22 @@ BF_API void bf_room_destroy(BF_RoomHandle room) {
 }
 
 } // extern "C"
+
+extern "C" {
+
+BF_API int bf_room_build_mesh_buffers(BF_RoomHandle room) {
+    if (!room) return 0;
+    return static_cast<RoomLayout*>(room)->buildGpuMeshBuffers() ? 1 : 0;
+}
+
+BF_API int bf_room_get_mesh_buffers(BF_RoomHandle room, BF_MeshBufferView* out_view) {
+    if (!room || !out_view) return 0;
+    return static_cast<RoomLayout*>(room)->getGpuMeshView(out_view) ? 1 : 0;
+}
+
+BF_API void bf_room_free_mesh_buffers(BF_RoomHandle room) {
+    if (!room) return;
+    static_cast<RoomLayout*>(room)->clearGpuMeshBuffers();
+}
+
+} // extern "C"

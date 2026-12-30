@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,7 +28,10 @@ typedef enum {
     BF_MAT_BRUSHED_BRASS    = 3,
     BF_MAT_STAINLESS_STEEL  = 4,
     BF_MAT_TEMPERED_GLASS   = 5,
-    BF_MAT_CARBON_FIBER     = 6
+    BF_MAT_CARBON_FIBER     = 6,
+    BF_MAT_FLOOR            = 7,
+    BF_MAT_WALL             = 8,
+    BF_MAT_CHROME_HARDWARE  = 9
 } BF_MaterialType;
 
 typedef enum {
@@ -35,6 +39,31 @@ typedef enum {
     BF_INSTALL_GRAB_A_BOT    = 1,
     BF_INSTALL_HYBRID        = 2
 } BF_InstallerDispatch;
+
+// 32-byte interleaved GPU vertex (Positions in Meters, Flat Face Normals, Planar UVs)
+typedef struct {
+    float px, py, pz;
+    float nx, ny, nz;
+    float u, v;
+} BF_GpuVertex;
+
+// Indexed draw call range for a single parametric sub-mesh
+typedef struct {
+    char name[96];
+    BF_MaterialType material;
+    uint32_t index_offset;
+    uint32_t index_count;
+} BF_SubMeshRange;
+
+// Complete in-memory scene mesh payload for Metal / OpenGL VBO + IBO upload
+typedef struct {
+    const BF_GpuVertex* vertices;
+    uint32_t vertex_count;
+    const uint32_t* indices;
+    uint32_t index_count;
+    const BF_SubMeshRange* submeshes;
+    uint32_t submesh_count;
+} BF_MeshBufferView;
 
 // Furnishing Spec Lifecycle
 BF_API BF_SpecHandle bf_spec_create(
@@ -59,6 +88,12 @@ BF_API int bf_room_validate_layout(BF_RoomHandle room);
 BF_API void bf_room_print_manifest(BF_RoomHandle room);
 BF_API int bf_room_export_json(BF_RoomHandle room, const char* filepath);
 BF_API int bf_room_export_obj(BF_RoomHandle room, const char* filepath);
+
+// In-Memory GPU Mesh Buffer Streaming (Zero Disk I/O)
+BF_API int bf_room_build_mesh_buffers(BF_RoomHandle room);
+BF_API int bf_room_get_mesh_buffers(BF_RoomHandle room, BF_MeshBufferView* out_view);
+BF_API void bf_room_free_mesh_buffers(BF_RoomHandle room);
+
 BF_API void bf_room_destroy(BF_RoomHandle room);
 
 #ifdef __cplusplus

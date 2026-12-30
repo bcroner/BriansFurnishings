@@ -1,5 +1,6 @@
 #pragma once
 #include "FurnishingSpec.hpp"
+#include "BriansFurnishingsCAPI.h"
 #include <vector>
 #include <string>
 
@@ -34,6 +35,11 @@ public:
     bool exportToJSON(const std::string& filepath) const;
     bool exportToOBJ(const std::string& filepath) const;
 
+    // In-memory GPU buffer generation & access
+    bool buildGpuMeshBuffers();
+    bool getGpuMeshView(BF_MeshBufferView* outView) const;
+    void clearGpuMeshBuffers();
+
 private:
     BoundingBox3D computeAABB(const ViewportEntity& entity, double padding_cm = 0.0) const;
     static bool boxesOverlap(const BoundingBox3D& a, const BoundingBox3D& b);
@@ -44,6 +50,10 @@ private:
     double length_cm_;
     double ceiling_cm_;
     std::vector<ViewportEntity> entities_;
+
+    std::vector<BF_GpuVertex> gpuVertices_;
+    std::vector<uint32_t> gpuIndices_;
+    std::vector<BF_SubMeshRange> gpuSubmeshes_;
 };
 
 } // namespace BriansFurnishings

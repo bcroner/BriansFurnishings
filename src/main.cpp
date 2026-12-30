@@ -38,11 +38,15 @@ int main() {
     bf_room_validate_layout(residence);
     bf_room_print_manifest(residence);
 
-    if (bf_room_export_json(residence, "assets/residence_layout.json")) {
-        std::cout << "[EXPORTED] Scene & Factory JSON -> assets/residence_layout.json\n";
-    }
-    if (bf_room_export_obj(residence, "assets/residence_layout.obj")) {
-        std::cout << "[EXPORTED] 3D Viewport Mesh (.obj) -> assets/residence_layout.obj\n";
+    if (bf_room_build_mesh_buffers(residence)) {
+        BF_MeshBufferView view{};
+        if (bf_room_get_mesh_buffers(residence, &view)) {
+            std::cout << "[GPU STREAM] Ready for Metal/OpenGL Upload: "
+                      << view.vertex_count << " vertices (" << (view.vertex_count * sizeof(BF_GpuVertex)) << " bytes), "
+                      << view.index_count << " indices (" << (view.index_count / 3) << " triangles), "
+                      << view.submesh_count << " sub-meshes.\n";
+        }
+        bf_room_free_mesh_buffers(residence);
     }
 
     bf_spec_destroy(fridge);
