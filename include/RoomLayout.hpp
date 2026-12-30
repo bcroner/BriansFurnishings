@@ -14,6 +14,7 @@ struct BoundingBox3D {
 };
 
 struct ViewportEntity {
+    int32_t id;
     FurnishingSpec spec;
     double x_cm;
     double y_cm;
@@ -21,6 +22,15 @@ struct ViewportEntity {
     double rotation_deg;
     double required_clearance_cm;
     InstallerDispatch installer;
+};
+
+struct RoomSnapshot {
+    std::string spaceName;
+    double width_cm;
+    double length_cm;
+    double ceiling_cm;
+    int32_t nextEntityId;
+    std::vector<ViewportEntity> entities;
 };
 
 class RoomLayout {
@@ -33,6 +43,11 @@ public:
 
     bool updateEntityTransform(int32_t entityId, double x_cm, double y_cm, double z_cm, double rotation_deg);
     bool resizeEntity(int32_t entityId, double width_cm, double depth_cm, double height_cm);
+    bool removeEntity(int32_t entityId);
+    uint32_t getEntityCount() const { return static_cast<uint32_t>(entities_.size()); }
+
+    RoomSnapshot captureSnapshot() const;
+    bool restoreSnapshot(const RoomSnapshot& snap);
 
     bool validateSpatialLayout() const;
     void generateFactoryAndDispatchOrder() const;
@@ -54,6 +69,7 @@ private:
     double width_cm_;
     double length_cm_;
     double ceiling_cm_;
+    int32_t nextEntityId_ = 1;
     std::vector<ViewportEntity> entities_;
 
     std::vector<BF_GpuVertex> gpuVertices_;

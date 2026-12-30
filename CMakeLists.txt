@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(BriansFurnishings VERSION 0.4.0 LANGUAGES C CXX)
+project(BriansFurnishings VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,7 @@ else()
 endif()
 
 add_library(BriansFurnishings SHARED ${BF_SOURCES})
+target_compile_definitions(BriansFurnishings PRIVATE BF_BUILDING_DLL=1)
 target_include_directories(BriansFurnishings PUBLIC include)
 
 if(BF_HAS_IGDC)
@@ -42,10 +43,19 @@ set_target_properties(BriansFurnishings PROPERTIES
     SOVERSION 0
     MACOSX_RPATH ON
     INSTALL_NAME_DIR "@rpath"
+    WINDOWS_EXPORT_ALL_SYMBOLS OFF
 )
 
 add_executable(brians_furnishings src/main.cpp)
 target_link_libraries(brians_furnishings PRIVATE BriansFurnishings)
 
-install(TARGETS BriansFurnishings LIBRARY DESTINATION lib)
+if(WIN32)
+    add_custom_command(TARGET brians_furnishings POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:BriansFurnishings>
+        $<TARGET_FILE_DIR:brians_furnishings>
+    )
+endif()
+
+install(TARGETS BriansFurnishings RUNTIME DESTINATION bin LIBRARY DESTINATION lib ARCHIVE DESTINATION lib)
 install(FILES include/BriansFurnishingsCAPI.h DESTINATION include)

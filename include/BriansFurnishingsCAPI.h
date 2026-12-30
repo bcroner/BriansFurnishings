@@ -5,7 +5,13 @@
 extern "C" {
 #endif
 
-#if defined(__APPLE__) || defined(__GNUC__)
+#if defined(_WIN32) || defined(__CYGWIN__)
+  #ifdef BF_BUILDING_DLL
+    #define BF_API __declspec(dllexport)
+  #else
+    #define BF_API __declspec(dllimport)
+  #endif
+#elif defined(__APPLE__) || defined(__GNUC__)
   #define BF_API __attribute__((visibility("default")))
 #else
   #define BF_API
@@ -13,6 +19,7 @@ extern "C" {
 
 typedef void* BF_RoomHandle;
 typedef void* BF_SpecHandle;
+typedef void* BF_SnapshotHandle;
 
 typedef enum {
     BF_CAT_FURNITURE = 0,
@@ -89,6 +96,14 @@ BF_API int bf_room_update_entity_transform(
 BF_API int bf_room_resize_entity(
     BF_RoomHandle room, int32_t entity_id,
     double width_cm, double depth_cm, double height_cm);
+
+BF_API int bf_room_remove_entity(BF_RoomHandle room, int32_t entity_id);
+BF_API uint32_t bf_room_get_entity_count(BF_RoomHandle room);
+
+// Undo / Redo State Snapshots
+BF_API BF_SnapshotHandle bf_room_capture_snapshot(BF_RoomHandle room);
+BF_API int bf_room_restore_snapshot(BF_RoomHandle room, BF_SnapshotHandle snapshot);
+BF_API void bf_room_free_snapshot(BF_SnapshotHandle snapshot);
 
 BF_API int bf_room_validate_layout(BF_RoomHandle room);
 BF_API void bf_room_print_manifest(BF_RoomHandle room);

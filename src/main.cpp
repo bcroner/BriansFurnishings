@@ -1,5 +1,5 @@
 #include "BriansFurnishingsCAPI.h"
-#include <iostream>
+#include "stdio.h"
 
 int main() {
     BF_RoomHandle residence = bf_room_create(
@@ -32,21 +32,28 @@ int main() {
 
     bf_room_place_entity(residence, fridge, 50.0, 0.0, 30.0, 0.0, BF_INSTALL_HYBRID, 80.0);
     bf_room_place_entity(residence, sink, 180.0, 88.0, 30.0, 0.0, BF_INSTALL_BRIANS_TRADES, 60.0);
-    bf_room_place_entity(residence, toilet, 580.0, 15.0, 410.0, 270.0, BF_INSTALL_BRIANS_TRADES, 60.0);
+    int32_t toiletId = bf_room_place_entity(residence, toilet, 580.0, 15.0, 410.0, 270.0, BF_INSTALL_BRIANS_TRADES, 60.0);
     bf_room_place_entity(residence, island, 220.0, 0.0, 210.0, 0.0, BF_INSTALL_GRAB_A_BOT, 90.0);
+
+    // Test entity removal & undo/redo state snapshot restoration
+    BF_SnapshotHandle snapBeforeDelete = bf_room_capture_snapshot(residence);
+    bf_room_remove_entity(residence, toiletId);
+    printf("[UNDO TEST] Entities after delete: %u\n", bf_room_get_entity_count(residence));
+    bf_room_restore_snapshot(residence, snapBeforeDelete);
+    printf("[UNDO TEST] Entities after snapshot restore: %u\n", bf_room_get_entity_count(residence));
+    bf_room_free_snapshot(snapBeforeDelete);
 
     bf_room_validate_layout(residence);
     bf_room_print_manifest(residence);
 
     if (bf_room_export_bdb(residence, "assets/residence_layout.bdb", 1)) {
-        std::cout << "[EXPORTED] BriansDB IGDC Binary Asset (.bdb) -> assets/residence_layout.bdb\n";
+        printf("[EXPORTED] BriansDB IGDC Binary Asset (.bdb) -> assets/residence_layout.bdb\n");
         BF_RoomHandle reloaded = bf_room_import_bdb("assets/residence_layout.bdb");
         if (reloaded) {
             BF_MeshBufferView importedView{};
             if (bf_room_get_mesh_buffers(reloaded, &importedView)) {
-                std::cout << "[IMPORTED] Reloaded .bdb into live room: "
-                          << importedView.vertex_count << " vertices, "
-                          << importedView.submesh_count << " sub-meshes intact.\n";
+                printf("[IMPORTED] Reloaded .bdb into live room: %u vertices, %u sub-meshes intact.\n",
+                       importedView.vertex_count, importedView.submesh_count);
             }
             bf_room_destroy(reloaded);
         }
@@ -55,10 +62,9 @@ int main() {
     if (bf_room_build_mesh_buffers(residence)) {
         BF_MeshBufferView view{};
         if (bf_room_get_mesh_buffers(residence, &view)) {
-            std::cout << "[GPU STREAM] Ready for Metal/OpenGL Upload: "
-                      << view.vertex_count << " vertices (" << (view.vertex_count * sizeof(BF_GpuVertex)) << " bytes), "
-                      << view.index_count << " indices (" << (view.index_count / 3) << " triangles), "
-                      << view.submesh_count << " sub-meshes.\n";
+            printf("[GPU STREAM] Ready for Metal/OpenGL Upload: %u vertices (%zu bytes), %u indices (%u triangles), %u sub-meshes.\n",
+                   view.vertex_count, view.vertex_count * sizeof(BF_GpuVertex),
+                   view.index_count, view.index_count / 3, view.submesh_count);
         }
         bf_room_free_mesh_buffers(residence);
     }

@@ -7,7 +7,7 @@ on:
     branches: [ "main" ]
 
 jobs:
-  build-and-test:
+  build-unix:
     name: ${{ matrix.os }} (${{ matrix.compiler }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -24,24 +24,31 @@ jobs:
             extra_flags: "-ldl"
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Configure CMake
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-
-      - name: Build Shared Library & CLI
-        run: cmake --build build --config Release
-
-      - name: Verify Shared Library & Exported C ABI Symbols
+      - uses: actions/checkout@v4
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+      - name: Verify C ABI Symbols
         run: |
           ls -lh build/libBriansFurnishings.${{ matrix.lib_ext }}
-          nm -gU build/libBriansFurnishings.${{ matrix.lib_ext }} | grep "bf_room_get_mesh_buffers"
-
-      - name: Run CLI Test Suite
-        run: ./build/brians_furnishings
-
-      - name: Compile & Run BriansGameEngineEditor dlopen Bridge
+          nm -gU build/libBriansFurnishings.${{ matrix.lib_ext }} | grep "bf_room_capture_snapshot"
+      - name: Run CLI & dlopen Bridge
         run: |
+          ./build/brians_furnishings
           ${{ matrix.compiler }} -std=c++20 -Iinclude examples/bge_editor_viewport_bridge.cpp ${{ matrix.extra_flags }} -o build/bge_editor_bridge
           ./build/bge_editor_bridge
+
+  build-windows:
+    name: windows-latest (MSVC .dll)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure & Build MSVC DLL
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release
+      - name: Verify DLL & Run CLI
+        run: |
+          dir build\Release\BriansFurnishings.dll
+          .\build\Release\brians_furnishings.exe

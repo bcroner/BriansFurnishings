@@ -77,6 +77,30 @@ BF_API int bf_room_resize_entity(
     return static_cast<RoomLayout*>(room)->resizeEntity(entity_id, width_cm, depth_cm, height_cm) ? 1 : 0;
 }
 
+BF_API int bf_room_remove_entity(BF_RoomHandle room, int32_t entity_id) {
+    if (!room) return 0;
+    return static_cast<RoomLayout*>(room)->removeEntity(entity_id) ? 1 : 0;
+}
+
+BF_API uint32_t bf_room_get_entity_count(BF_RoomHandle room) {
+    if (!room) return 0;
+    return static_cast<RoomLayout*>(room)->getEntityCount();
+}
+
+BF_API BF_SnapshotHandle bf_room_capture_snapshot(BF_RoomHandle room) {
+    if (!room) return nullptr;
+    return new RoomSnapshot(static_cast<RoomLayout*>(room)->captureSnapshot());
+}
+
+BF_API int bf_room_restore_snapshot(BF_RoomHandle room, BF_SnapshotHandle snapshot) {
+    if (!room || !snapshot) return 0;
+    return static_cast<RoomLayout*>(room)->restoreSnapshot(*static_cast<RoomSnapshot*>(snapshot)) ? 1 : 0;
+}
+
+BF_API void bf_room_free_snapshot(BF_SnapshotHandle snapshot) {
+    delete static_cast<RoomSnapshot*>(snapshot);
+}
+
 BF_API int bf_room_validate_layout(BF_RoomHandle room) {
     if (!room) return 0;
     return static_cast<RoomLayout*>(room)->validateSpatialLayout() ? 1 : 0;
@@ -92,14 +116,24 @@ BF_API int bf_room_export_json(BF_RoomHandle room, const char* filepath) {
     return static_cast<RoomLayout*>(room)->exportToJSON(filepath) ? 1 : 0;
 }
 
+BF_API int bf_room_export_obj(BF_RoomHandle room, const char* filepath) {
+    if (!room || !filepath) return 0;
+    return static_cast<RoomLayout*>(room)->exportToOBJ(filepath) ? 1 : 0;
+}
+
 BF_API int bf_room_export_bdb(BF_RoomHandle room, const char* filepath, int include_gpu_mesh) {
     if (!room || !filepath) return 0;
     return static_cast<RoomLayout*>(room)->exportToBDB(filepath, include_gpu_mesh != 0) ? 1 : 0;
 }
 
-BF_API int bf_room_export_obj(BF_RoomHandle room, const char* filepath) {
-    if (!room || !filepath) return 0;
-    return static_cast<RoomLayout*>(room)->exportToOBJ(filepath) ? 1 : 0;
+BF_API BF_RoomHandle bf_room_import_bdb(const char* filepath) {
+    if (!filepath) return nullptr;
+    auto* room = new RoomLayout("", 0.0, 0.0, 0.0);
+    if (!RoomLayout::importFromBDB(filepath, *room)) {
+        delete room;
+        return nullptr;
+    }
+    return room;
 }
 
 BF_API int bf_room_build_mesh_buffers(BF_RoomHandle room) {
@@ -115,16 +149,6 @@ BF_API int bf_room_get_mesh_buffers(BF_RoomHandle room, BF_MeshBufferView* out_v
 BF_API void bf_room_free_mesh_buffers(BF_RoomHandle room) {
     if (!room) return;
     static_cast<RoomLayout*>(room)->clearGpuMeshBuffers();
-}
-
-BF_API BF_RoomHandle bf_room_import_bdb(const char* filepath) {
-    if (!filepath) return nullptr;
-    auto* room = new RoomLayout("", 0.0, 0.0, 0.0);
-    if (!RoomLayout::importFromBDB(filepath, *room)) {
-        delete room;
-        return nullptr;
-    }
-    return room;
 }
 
 BF_API void bf_room_destroy(BF_RoomHandle room) {

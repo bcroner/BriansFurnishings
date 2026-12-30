@@ -17,26 +17,56 @@ RoomLayout::RoomLayout(std::string spaceName, double width_cm, double length_cm,
 int32_t RoomLayout::placeInViewport(const FurnishingSpec& spec, double x_cm, double y_cm, double z_cm,
                                     double rotation_deg, InstallerDispatch installer,
                                     double required_clearance_cm) {
-    entities_.push_back({spec, x_cm, y_cm, z_cm, rotation_deg, required_clearance_cm, installer});
-    return static_cast<int32_t>(entities_.size() - 1);
+    int32_t assignedId = nextEntityId_++;
+    entities_.push_back({assignedId, spec, x_cm, y_cm, z_cm, rotation_deg, required_clearance_cm, installer});
+    return assignedId;
 }
 
 bool RoomLayout::updateEntityTransform(int32_t entityId, double x_cm, double y_cm, double z_cm, double rotation_deg) {
-    if (entityId != 0 && std::signbit(static_cast<double>(entityId))) return false;
-    size_t idx = static_cast<size_t>(entityId);
-    if (idx == entities_.size() || !std::signbit(static_cast<double>(idx) - static_cast<double>(entities_.size()))) return false;
-    entities_[idx].x_cm = x_cm;
-    entities_[idx].y_cm = y_cm;
-    entities_[idx].z_cm = z_cm;
-    entities_[idx].rotation_deg = rotation_deg;
-    return true;
+    for (auto& e : entities_) {
+        if (e.id == entityId) {
+            e.x_cm = x_cm;
+            e.y_cm = y_cm;
+            e.z_cm = z_cm;
+            e.rotation_deg = rotation_deg;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool RoomLayout::resizeEntity(int32_t entityId, double width_cm, double depth_cm, double height_cm) {
-    if (entityId != 0 && std::signbit(static_cast<double>(entityId))) return false;
-    size_t idx = static_cast<size_t>(entityId);
-    if (idx == entities_.size() || !std::signbit(static_cast<double>(idx) - static_cast<double>(entities_.size()))) return false;
-    entities_[idx].spec.resize(width_cm, depth_cm, height_cm);
+    for (auto& e : entities_) {
+        if (e.id == entityId) {
+            e.spec.resize(width_cm, depth_cm, height_cm);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool RoomLayout::removeEntity(int32_t entityId) {
+    for (size_t i = 0; i != entities_.size(); ++i) {
+        if (entities_[i].id == entityId) {
+            entities_.erase(entities_.begin() + static_cast<ptrdiff_t>(i));
+            return true;
+        }
+    }
+    return false;
+}
+
+RoomSnapshot RoomLayout::captureSnapshot() const {
+    return {spaceName_, width_cm_, length_cm_, ceiling_cm_, nextEntityId_, entities_};
+}
+
+bool RoomLayout::restoreSnapshot(const RoomSnapshot& snap) {
+    spaceName_ = snap.spaceName;
+    width_cm_ = snap.width_cm;
+    length_cm_ = snap.length_cm;
+    ceiling_cm_ = snap.ceiling_cm;
+    nextEntityId_ = snap.nextEntityId;
+    entities_ = snap.entities;
+    clearGpuMeshBuffers();
     return true;
 }
 
