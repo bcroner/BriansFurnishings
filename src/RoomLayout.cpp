@@ -145,17 +145,60 @@ bool RoomLayout::exportToOBJ(const std::string& filepath) const {
     std::ofstream out(filepath);
     if (!out.is_open()) return false;
 
-    out << "# BriansFurnishings Wavefront OBJ Export (Units: Meters)\n";
-    out << "# License: GNU AGPLv3\n";
+    std::string mtlPath = filepath;
+    size_t dotPos = mtlPath.find_last_of('.');
+    if (dotPos != std::string::npos) {
+        mtlPath = mtlPath.substr(0, dotPos) + ".mtl";
+    } else {
+        mtlPath += ".mtl";
+    }
+
+    std::string mtlFilename = mtlPath;
+    size_t slashPos = mtlFilename.find_last_of("/\\");
+    if (slashPos != std::string::npos) {
+        mtlFilename = mtlFilename.substr(slashPos + 1);
+    }
+
+    std::ofstream mtl(mtlPath);
+    if (mtl.is_open()) {
+        mtl << "# BriansFurnishings PBR-Ready Material Library (GNU AGPLv3)\n"
+            << "newmtl Mat_Floor\nKd 0.78 0.76 0.72\nKs 0.10 0.10 0.10\nNs 32.0\n\n"
+            << "newmtl Mat_Wall\nKd 0.92 0.92 0.90\nKs 0.05 0.05 0.05\nNs 16.0\n\n"
+            << "newmtl Mat_Solid_Walnut\nKd 0.36 0.20 0.10\nKs 0.25 0.20 0.15\nNs 64.0\n\n"
+            << "newmtl Mat_316_Stainless_Steel\nKd 0.75 0.77 0.80\nKs 0.85 0.85 0.88\nNs 220.0\n\n"
+            << "newmtl Mat_Brushed_Brass\nKd 0.82 0.65 0.28\nKs 0.80 0.70 0.40\nNs 180.0\n\n"
+            << "newmtl Mat_Vitreous_China\nKd 0.97 0.97 0.98\nKs 0.65 0.65 0.68\nNs 160.0\n\n"
+            << "newmtl Mat_Brushed_Aluminum\nKd 0.70 0.72 0.75\nKs 0.70 0.70 0.72\nNs 150.0\n\n"
+            << "newmtl Mat_Tempered_Glass\nKd 0.60 0.80 0.85\nKs 0.90 0.95 1.00\nNs 300.0\nd 0.45\n\n"
+            << "newmtl Mat_Carbon_Fiber\nKd 0.14 0.15 0.17\nKs 0.45 0.45 0.48\nNs 120.0\n\n"
+            << "newmtl Mat_Chrome_Hardware\nKd 0.88 0.89 0.91\nKs 0.95 0.95 0.98\nNs 260.0\n";
+    }
+
+    out << "# BriansFurnishings Parametric Sub-Mesh OBJ Export (Units: Meters)\n";
+    out << "# Target Engine: BriansGameEngineEditor | License: GNU AGPLv3\n";
+    out << "mtllib " << mtlFilename << "\n";
     out << std::fixed << std::setprecision(4);
 
     int vertexOffset = 1;
 
-    auto writeBox = [&](const std::string& objName, const BoundingBox3D& box) {
-        out << "\no " << objName << "\n";
-        double x0 = box.minX / 100.0, x1 = box.maxX / 100.0;
-        double y0 = box.minY / 100.0, y1 = box.maxY / 100.0;
-        double z0 = box.minZ / 100.0, z1 = box.maxZ / 100.0;
+    auto sanitize = [](std::string s) {
+        for (char& c : s) {
+            if (c == ' ' || c == '&' || c == '-' || c == '/') c = '_';
+        }
+        return s;
+    };
+
+    auto mapMaterial = [&](const std::string& matStr) -> std::string {
+        return "Mat_" + sanitize(matStr);
+    };
+
+    auto emitBox = [&](const std::string& partName, const std::string& matName,
+                       double minX, double maxX, double minY, double maxY, double minZ, double maxZ) {
+        out << "\no " << partName << "\n";
+        out << "usemtl " << matName << "\n";
+        double x0 = minX / 100.0, x1 = maxX / 100.0;
+        double y0 = minY / 100.0, y1 = maxY / 100.0;
+        double z0 = minZ / 100.0, z1 = maxZ / 100.0;
 
         out << "v " << x0 << " " << y0 << " " << z0 << "\n";
         out << "v " << x1 << " " << y0 << " " << z0 << "\n";
@@ -177,14 +220,87 @@ bool RoomLayout::exportToOBJ(const std::string& filepath) const {
         vertexOffset += 8;
     };
 
-    writeBox("Room_Floor_Slab", {0.0, width_cm_, -10.0, 0.0, 0.0, length_cm_});
+    emitBox("Room_Floor_Slab", "Mat_Floor", 0.0, width_cm_, -10.0, 0.0, 0.0, length_cm_);
+    emitBox("Room_Wall_North", "Mat_Wall", -15.0, width_cm_, 0.0, ceiling_cm_, -15.0, 0.0);
+    emitBox("Room_Wall_West", "Mat_Wall", -15.0, 0.0, 0.0, ceiling_cm_, 0.0, length_cm_);
 
     for (const auto& e : entities_) {
-        std::string cleanName = e.spec.getSku() + "_" + e.spec.getName();
-        for (char& c : cleanName) {
-            if (c == ' ' || c == '&' || c == '-') c = '_';
+        BoundingBox3D b = computeAABB(e, 0.0);
+        std::string prefix = sanitize(e.spec.getSku() + "_" + e.spec.getName());
+        std::string mat = mapMaterial(e.spec.getMaterialString());
+        AssetCategory cat = e.spec.getCategory();
+        std::string nameLower = e.spec.getName();
+
+        double w = b.maxX - b.minX;
+        double h = b.maxY - b.minY;
+        double d = b.maxZ - b.minZ;
+
+        if (cat == AssetCategory::Furniture) {
+            double topThick = std::min(6.0, h * 0.10);
+            double apronH = std::min(8.0, h * 0.12);
+            double legW = std::min(8.0, std::min(w, d) * 0.12);
+            double inset = legW * 0.6;
+            double legTopY = b.maxY - topThick;
+
+            emitBox(prefix + "_Tabletop", mat, b.minX, b.maxX, legTopY, b.maxY, b.minZ, b.maxZ);
+            emitBox(prefix + "_Apron_Frame", mat, b.minX + inset, b.maxX - inset, legTopY - apronH, legTopY, b.minZ + inset, b.maxZ - inset);
+            emitBox(prefix + "_Leg_NW", mat, b.minX + inset, b.minX + inset + legW, b.minY, legTopY, b.minZ + inset, b.minZ + inset + legW);
+            emitBox(prefix + "_Leg_NE", mat, b.maxX - inset - legW, b.maxX - inset, b.minY, legTopY, b.minZ + inset, b.minZ + inset + legW);
+            emitBox(prefix + "_Leg_SW", mat, b.minX + inset, b.minX + inset + legW, b.minY, legTopY, b.maxZ - inset - legW, b.maxZ - inset);
+            emitBox(prefix + "_Leg_SE", mat, b.maxX - inset - legW, b.maxX - inset, b.minY, legTopY, b.maxZ - inset - legW, b.maxZ - inset);
+
+        } else if (cat == AssetCategory::PlumbingFixture && nameLower.find("Toilet") != std::string::npos) {
+            double baseH = h * 0.45;
+            double bowlH = h * 0.40;
+            double tankD = d * 0.30;
+            emitBox(prefix + "_Pedestal_Base", mat, b.minX + w * 0.22, b.maxX - w * 0.22, b.minY, b.minY + baseH, b.minZ + d * 0.15, b.maxZ - d * 0.15);
+            emitBox(prefix + "_Bowl_Body", mat, b.minX + w * 0.08, b.maxX - w * 0.08, b.minY + baseH, b.minY + baseH + bowlH, b.minZ + tankD, b.maxZ);
+            emitBox(prefix + "_Seat_Ring", "Mat_Chrome_Hardware", b.minX + w * 0.10, b.maxX - w * 0.10, b.minY + baseH + bowlH, b.minY + baseH + bowlH + 2.5, b.minZ + tankD + 2.0, b.maxZ - 1.5);
+            emitBox(prefix + "_Cistern_Tank", mat, b.minX + w * 0.05, b.maxX - w * 0.05, b.minY + baseH, b.maxY, b.minZ, b.minZ + tankD);
+
+        } else if (cat == AssetCategory::PlumbingFixture) {
+            double rim = 5.0;
+            double floorThick = 3.0;
+            double deckRear = 10.0;
+            double midX = (b.minX + b.maxX) * 0.5;
+            double fz = b.minZ + deckRear * 0.5;
+
+            emitBox(prefix + "_Basin_Bottom", mat, b.minX, b.maxX, b.minY, b.minY + floorThick, b.minZ, b.maxZ);
+            emitBox(prefix + "_Basin_Wall_Rear", mat, b.minX, b.maxX, b.minY + floorThick, b.maxY, b.minZ, b.minZ + deckRear);
+            emitBox(prefix + "_Basin_Wall_Front", mat, b.minX, b.maxX, b.minY + floorThick, b.maxY, b.maxZ - rim, b.maxZ);
+            emitBox(prefix + "_Basin_Wall_Left", mat, b.minX, b.minX + rim, b.minY + floorThick, b.maxY, b.minZ + deckRear, b.maxZ - rim);
+            emitBox(prefix + "_Basin_Wall_Right", mat, b.maxX - rim, b.maxX, b.minY + floorThick, b.maxY, b.minZ + deckRear, b.maxZ - rim);
+
+            emitBox(prefix + "_Faucet_Stem", "Mat_Chrome_Hardware", midX - 2.0, midX + 2.0, b.maxY, b.maxY + 26.0, fz - 2.0, fz + 2.0);
+            emitBox(prefix + "_Faucet_Spout", "Mat_Chrome_Hardware", midX - 1.5, midX + 1.5, b.maxY + 23.0, b.maxY + 26.0, fz + 2.0, fz + 18.0);
+            emitBox(prefix + "_Faucet_Aerator", "Mat_Chrome_Hardware", midX - 1.5, midX + 1.5, b.maxY + 19.0, b.maxY + 23.0, fz + 15.0, fz + 18.0);
+            emitBox(prefix + "_Faucet_Handle", "Mat_Chrome_Hardware", midX + 5.0, midX + 8.0, b.maxY, b.maxY + 9.0, fz - 1.5, fz + 1.5);
+
+        } else if (cat == AssetCategory::Appliance) {
+            double doorThick = 5.0;
+            double bodyMaxZ = b.maxZ - doorThick;
+            double splitY = b.minY + h * 0.30;
+            double midX = (b.minX + b.maxX) * 0.5;
+
+            emitBox(prefix + "_Chassis", mat, b.minX, b.maxX, b.minY, b.maxY, b.minZ, bodyMaxZ);
+            emitBox(prefix + "_Freezer_Drawer", mat, b.minX + 0.5, b.maxX - 0.5, b.minY + 1.0, splitY - 1.0, bodyMaxZ, b.maxZ);
+            emitBox(prefix + "_Door_Left", mat, b.minX + 0.5, midX - 0.4, splitY + 1.0, b.maxY - 0.5, bodyMaxZ, b.maxZ);
+            emitBox(prefix + "_Door_Right", mat, midX + 0.4, b.maxX - 0.5, splitY + 1.0, b.maxY - 0.5, bodyMaxZ, b.maxZ);
+            emitBox(prefix + "_Handle_Left", "Mat_Chrome_Hardware", midX - 5.0, midX - 3.0, splitY + 18.0, b.maxY - 25.0, b.maxZ, b.maxZ + 3.5);
+            emitBox(prefix + "_Handle_Right", "Mat_Chrome_Hardware", midX + 3.0, midX + 5.0, splitY + 18.0, b.maxY - 25.0, b.maxZ, b.maxZ + 3.5);
+            emitBox(prefix + "_Handle_Freezer", "Mat_Chrome_Hardware", b.minX + 15.0, b.maxX - 15.0, splitY - 6.0, splitY - 4.0, b.maxZ, b.maxZ + 3.5);
+
+        } else {
+            double toeH = 10.0;
+            double doorThick = 2.2;
+            double midX = (b.minX + b.maxX) * 0.5;
+            emitBox(prefix + "_Toe_Kick", mat, b.minX, b.maxX, b.minY, b.minY + toeH, b.minZ, b.maxZ - 6.0);
+            emitBox(prefix + "_Carcass", mat, b.minX, b.maxX, b.minY + toeH, b.maxY, b.minZ, b.maxZ - doorThick);
+            emitBox(prefix + "_Cabinet_Door_L", mat, b.minX + 0.3, midX - 0.3, b.minY + toeH + 0.3, b.maxY - 0.3, b.maxZ - doorThick, b.maxZ);
+            emitBox(prefix + "_Cabinet_Door_R", mat, midX + 0.3, b.maxX - 0.3, b.minY + toeH + 0.3, b.maxY - 0.3, b.maxZ - doorThick, b.maxZ);
+            emitBox(prefix + "_Pull_L", "Mat_Chrome_Hardware", midX - 4.5, midX - 3.0, b.maxY - 18.0, b.maxY - 6.0, b.maxZ, b.maxZ + 2.5);
+            emitBox(prefix + "_Pull_R", "Mat_Chrome_Hardware", midX + 3.0, midX + 4.5, b.maxY - 18.0, b.maxY - 6.0, b.maxZ, b.maxZ + 2.5);
         }
-        writeBox(cleanName, computeAABB(e, 0.0));
     }
 
     return true;
