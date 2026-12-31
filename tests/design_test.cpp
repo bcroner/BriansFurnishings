@@ -221,6 +221,7 @@ static void files() {
     // A damaged file is refused, not read past its end.
     std::ifstream in(at("r.bdb"), std::ios::binary);
     std::stringstream all; all << in.rdbuf();
+    in.close(); // Windows will not delete an open file
     for (size_t cut : {size_t(3), size_t(12), size_t(40), all.str().size() / 3, all.str().size() - 5}) {
         std::ofstream(at("cut.bdb"), std::ios::binary) << all.str().substr(0, cut);
         CHECK(!RoomLayout::importFromBDB(at("cut.bdb"), back), "%zu", cut);
