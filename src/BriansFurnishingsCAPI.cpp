@@ -1,10 +1,151 @@
 #include "BriansFurnishingsCAPI.h"
 #include "FurnishingSpec.hpp"
 #include "RoomLayout.hpp"
+#include "FurnitureDesign.hpp"
+#include "Materials.hpp"
+#include <algorithm>
+#include <string>
 
 using namespace BriansFurnishings;
 
+namespace {
+
+void copyText(char* out, size_t capacity, const std::string& text) {
+    if (!out || !capacity) return;
+    size_t n = std::min(text.size(), capacity - 1);
+    while (n < text.size() && n && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) --n; // keep UTF-8 whole
+    std::copy_n(text.data(), n, out);
+    out[n] = '\0';
+}
+
+FurnitureDesign* asDesign(BF_DesignHandle h) { return static_cast<FurnitureDesign*>(h); }
+
+} // namespace
+
 extern "C" {
+
+BF_API int bf_material_get_info(BF_MaterialType material, BF_MaterialInfo* out) {
+    if (!out || static_cast<unsigned>(material) >= BF_MAT_COUNT) return 0;
+    const MaterialInfo& m = materialInfo(material);
+    *out = {m.key, m.name, materialFamilyName(m.family), {m.color[0], m.color[1], m.color[2]}, m.roughness, m.metallic, m.opacity, m.tileCm};
+    return 1;
+}
+
+BF_API int bf_material_render_texture(BF_MaterialType material, int size, uint8_t* out_rgba) {
+    if (!out_rgba || size < 1 || size > 4096 || static_cast<unsigned>(material) >= BF_MAT_COUNT) return 0;
+    auto pixels = renderMaterialTexture(material, size);
+    std::copy(pixels.begin(), pixels.end(), out_rgba);
+    return 1;
+}
+
+BF_API int bf_design_template_count(void) { return static_cast<int>(furnitureTemplates().size()); }
+
+BF_API const char* bf_design_template_id(int index) {
+    const auto& all = furnitureTemplates();
+    return index >= 0 && static_cast<size_t>(index) < all.size() ? all[static_cast<size_t>(index)].id.c_str() : nullptr;
+}
+
+BF_API BF_DesignHandle bf_design_create(const char* template_id) {
+    if (!template_id || !findTemplate(template_id)) return nullptr;
+    return new FurnitureDesign(FurnitureDesign::fromTemplate(template_id));
+}
+
+BF_API BF_DesignHandle bf_design_from_json(const char* json) {
+    FurnitureDesign d;
+    return json && designFromJson(json, d) ? new FurnitureDesign(std::move(d)) : nullptr;
+}
+
+BF_API BF_DesignHandle bf_design_load(const char* filepath) {
+    FurnitureDesign d;
+    return filepath && loadDesign(filepath, d) ? new FurnitureDesign(std::move(d)) : nullptr;
+}
+
+BF_API int bf_design_set_param(BF_DesignHandle design, const char* param, double value) {
+    return design && param && asDesign(design)->setParam(param, value) ? 1 : 0;
+}
+
+BF_API int bf_design_set_finish(BF_DesignHandle design, const char* finish, const char* material_key) {
+    BF_MaterialType m;
+    if (!design || !finish || !material_key || !materialFromKey(material_key, m)) return 0;
+    if (!asDesign(design)->slots.count(finish)) return 0;
+    asDesign(design)->setSlotMaterial(finish, m);
+    return 1;
+}
+
+BF_API int bf_design_get_size(BF_DesignHandle design, double* w, double* d, double* h) {
+    if (!design) return 0;
+    Vec3 s = asDesign(design)->bounds().size();
+    if (w) *w = s.x;
+    if (d) *d = s.z;
+    if (h) *h = s.y;
+    return 1;
+}
+
+BF_API int bf_design_save(BF_DesignHandle design, const char* filepath) {
+    if (!design || !filepath) return 0;
+    const FurnitureDesign& d = *asDesign(design);
+    std::string p = filepath;
+    if (p.ends_with(".glb")) return exportGlb(d, p);
+    if (p.ends_with(".obj")) return exportObj(d, p);
+    if (p.ends_with(".stl")) return exportStl(d, p);
+    if (p.ends_with(".csv")) return exportCutListCsv(d, p);
+    if (p.ends_with(".html")) return exportBuildSheet(d, p, false);
+    if (p.ends_with(".json")) return saveDesign(d, p);
+    return 0;
+}
+
+BF_API void bf_design_destroy(BF_DesignHandle design) { delete asDesign(design); }
+
+BF_API int32_t bf_room_place_design(BF_RoomHandle room, BF_DesignHandle design, double x_cm, double y_cm, double z_cm,
+                                    double rotation_deg, BF_InstallerDispatch installer, double required_clearance_cm) {
+    if (!room || !design) return -1;
+    return static_cast<RoomLayout*>(room)->placeDesign(*asDesign(design), x_cm, y_cm, z_cm, rotation_deg,
+                                                       static_cast<InstallerDispatch>(installer), required_clearance_cm);
+}
+
+BF_API int bf_room_get_entity(BF_RoomHandle room, uint32_t index, BF_EntityInfo* out) {
+    const ViewportEntity* e = room && out ? static_cast<RoomLayout*>(room)->entityAt(index) : nullptr;
+    if (!e) return 0;
+    *out = {};
+    Dimensions d = e->spec.getDimensions();
+    UtilityRequirements u = e->spec.getUtilities();
+    out->id = e->id;
+    copyText(out->sku, sizeof out->sku, e->spec.getSku());
+    copyText(out->name, sizeof out->name, e->spec.getName());
+    out->category = static_cast<BF_AssetCategory>(e->spec.getCategory());
+    out->material = static_cast<BF_MaterialType>(e->spec.getPrimaryMaterial());
+    out->installer = static_cast<BF_InstallerDispatch>(e->installer);
+    out->x_cm = e->x_cm;
+    out->y_cm = e->y_cm;
+    out->z_cm = e->z_cm;
+    out->rotation_deg = e->rotation_deg;
+    out->width_cm = d.width_cm;
+    out->depth_cm = d.depth_cm;
+    out->height_cm = d.height_cm;
+    out->clearance_cm = e->required_clearance_cm;
+    out->requires_water = u.requiresWaterSupply;
+    out->requires_drain = u.requiresDrainage;
+    out->voltage = u.voltage;
+    out->amperage = u.amperage;
+    out->is_studio_design = e->design != nullptr;
+    return 1;
+}
+
+BF_API int bf_room_get_dimensions(BF_RoomHandle room, double* width_cm, double* length_cm, double* ceiling_cm) {
+    if (!room) return 0;
+    const auto* r = static_cast<RoomLayout*>(room);
+    if (width_cm) *width_cm = r->width();
+    if (length_cm) *length_cm = r->depth();
+    if (ceiling_cm) *ceiling_cm = r->ceiling();
+    return 1;
+}
+
+BF_API int bf_room_audit_layout(BF_RoomHandle room, char* first_issue, uint32_t capacity) {
+    if (!room) return 0;
+    auto issues = static_cast<RoomLayout*>(room)->auditLayout();
+    copyText(first_issue, capacity, issues.empty() ? "" : issues.front().message);
+    return static_cast<int>(issues.size());
+}
 
 BF_API BF_SpecHandle bf_spec_create(
     const char* sku, const char* name, BF_AssetCategory category,

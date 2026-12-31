@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(BriansFurnishings VERSION 0.5.0 LANGUAGES C CXX)
+project(BriansFurnishings VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,7 +13,12 @@ set(BRIANSDB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../BriansDB" CACHE PATH "Path to B
 set(BF_SOURCES
     src/FurnishingSpec.cpp
     src/RoomLayout.cpp
-    src/BriansFurnishingsCAPI.cpp
+    src/Materials.cpp
+    src/FurnitureDesign.cpp
+    src/DesignTemplates.cpp
+    src/DesignMesh.cpp
+    src/DesignChecks.cpp
+    src/DesignFiles.cpp
 )
 
 if(EXISTS "${BRIANSDB_DIR}/src/igdc_engine.cpp")
@@ -28,15 +33,23 @@ else()
     set(BF_HAS_IGDC OFF)
 endif()
 
-add_library(BriansFurnishings SHARED ${BF_SOURCES})
+# The C++ core. The shared library wraps it in a C API; the Furniture Studio and
+# the tests use it directly.
+add_library(BriansFurnishingsCore STATIC ${BF_SOURCES})
+set_target_properties(BriansFurnishingsCore PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_features(BriansFurnishingsCore PUBLIC cxx_std_20)
+target_compile_definitions(BriansFurnishingsCore PRIVATE BF_BUILDING_DLL=1)
+target_include_directories(BriansFurnishingsCore PUBLIC include)
+if(BF_HAS_IGDC)
+    target_compile_definitions(BriansFurnishingsCore PRIVATE BF_HAS_IGDC=1)
+    target_include_directories(BriansFurnishingsCore PRIVATE "${BRIANSDB_DIR}/include" "${BRIANSDB_DIR}/third_party/libsais")
+    target_link_libraries(BriansFurnishingsCore PRIVATE bf_libsais Threads::Threads)
+endif()
+
+add_library(BriansFurnishings SHARED src/BriansFurnishingsCAPI.cpp)
 target_compile_definitions(BriansFurnishings PRIVATE BF_BUILDING_DLL=1)
 target_include_directories(BriansFurnishings PUBLIC include)
-
-if(BF_HAS_IGDC)
-    target_compile_definitions(BriansFurnishings PRIVATE BF_HAS_IGDC=1)
-    target_include_directories(BriansFurnishings PRIVATE "${BRIANSDB_DIR}/include" "${BRIANSDB_DIR}/third_party/libsais")
-    target_link_libraries(BriansFurnishings PRIVATE bf_libsais Threads::Threads)
-endif()
+target_link_libraries(BriansFurnishings PRIVATE BriansFurnishingsCore)
 
 set_target_properties(BriansFurnishings PROPERTIES
     VERSION ${PROJECT_VERSION}
@@ -55,6 +68,24 @@ if(WIN32)
         $<TARGET_FILE:BriansFurnishings>
         $<TARGET_FILE_DIR:brians_furnishings>
     )
+endif()
+
+# The Furniture Studio is the design workspace inside the BriansGameEngine editor.
+# It is built when the engine includes this project, which supplies the UI library.
+if(TARGET imgui_lib AND TARGET glm::glm AND NOT WIN32)
+    add_subdirectory(studio)
+endif()
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    enable_testing()
+    add_executable(design_test tests/design_test.cpp)
+    target_link_libraries(design_test PRIVATE BriansFurnishingsCore BriansFurnishings)
+    if(MSVC)
+        target_compile_definitions(design_test PRIVATE _USE_MATH_DEFINES)
+        add_custom_command(TARGET design_test POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:BriansFurnishings> $<TARGET_FILE_DIR:design_test>)
+    endif()
+    add_test(NAME design_test COMMAND design_test)
 endif()
 
 install(TARGETS BriansFurnishings RUNTIME DESTINATION bin LIBRARY DESTINATION lib ARCHIVE DESTINATION lib)

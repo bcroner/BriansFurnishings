@@ -1,4 +1,5 @@
 #include "FurnishingSpec.hpp"
+#include "Materials.hpp"
 #include <sstream>
 #include <iomanip>
 
@@ -29,16 +30,7 @@ std::string FurnishingSpec::getCategoryString() const {
 }
 
 std::string FurnishingSpec::getMaterialString() const {
-    switch (primaryMaterial_) {
-        case MaterialType::SolidWalnut: return "Solid Walnut";
-        case MaterialType::BrushedAluminum: return "Brushed Aluminum";
-        case MaterialType::VitreousChina: return "Vitreous China";
-        case MaterialType::BrushedBrass: return "Brushed Brass";
-        case MaterialType::StainlessSteel: return "316 Stainless Steel";
-        case MaterialType::TemperedGlass: return "Tempered Glass";
-        case MaterialType::CarbonFiber: return "Carbon Fiber";
-    }
-    return "Unknown";
+    return materialInfo(static_cast<BF_MaterialType>(primaryMaterial_)).name;
 }
 
 std::string FurnishingSpec::exportManufacturingSchematic() const {

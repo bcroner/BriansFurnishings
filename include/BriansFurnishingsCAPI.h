@@ -20,6 +20,7 @@ extern "C" {
 typedef void* BF_RoomHandle;
 typedef void* BF_SpecHandle;
 typedef void* BF_SnapshotHandle;
+typedef void* BF_DesignHandle;
 
 typedef enum {
     BF_CAT_FURNITURE = 0,
@@ -38,7 +39,30 @@ typedef enum {
     BF_MAT_CARBON_FIBER     = 6,
     BF_MAT_FLOOR            = 7,
     BF_MAT_WALL             = 8,
-    BF_MAT_CHROME_HARDWARE  = 9
+    BF_MAT_CHROME_HARDWARE  = 9,
+    BF_MAT_WHITE_OAK        = 10,
+    BF_MAT_CHERRY           = 11,
+    BF_MAT_MAPLE            = 12,
+    BF_MAT_EBONIZED_ASH     = 13,
+    BF_MAT_TEAK             = 14,
+    BF_MAT_BIRCH_PLYWOOD    = 15,
+    BF_MAT_PAINT_WHITE      = 16,
+    BF_MAT_PAINT_SAGE       = 17,
+    BF_MAT_PAINT_NAVY       = 18,
+    BF_MAT_PAINT_CLAY       = 19,
+    BF_MAT_BLACK_STEEL      = 20,
+    BF_MAT_CARRARA          = 21,
+    BF_MAT_NERO_MARBLE      = 22,
+    BF_MAT_TRAVERTINE       = 23,
+    BF_MAT_LINEN_OAT        = 24,
+    BF_MAT_BOUCLE_IVORY     = 25,
+    BF_MAT_WOOL_CHARCOAL    = 26,
+    BF_MAT_VELVET_FOREST    = 27,
+    BF_MAT_VELVET_RUST      = 28,
+    BF_MAT_LEATHER_COGNAC   = 29,
+    BF_MAT_LEATHER_BLACK    = 30,
+    BF_MAT_SMOKED_GLASS     = 31,
+    BF_MAT_COUNT            = 32
 } BF_MaterialType;
 
 typedef enum {
@@ -69,6 +93,48 @@ typedef struct {
     uint32_t submesh_count;
 } BF_MeshBufferView;
 
+typedef struct {
+    const char* key;              // stable id, such as "white-oak"
+    const char* name;
+    const char* family;
+    float color[3];               // sRGB, 0..1
+    float roughness, metallic, opacity;
+    float tile_cm;                // real-world size of one texture repeat
+} BF_MaterialInfo;
+
+typedef struct {
+    int32_t id;
+    char sku[32];
+    char name[96];
+    BF_AssetCategory category;
+    BF_MaterialType material;
+    BF_InstallerDispatch installer;
+    double x_cm, y_cm, z_cm, rotation_deg;
+    double width_cm, depth_cm, height_cm;
+    double clearance_cm;
+    int requires_water, requires_drain, voltage;
+    double amperage;
+    int is_studio_design;
+} BF_EntityInfo;
+
+// Materials
+BF_API int bf_material_get_info(BF_MaterialType material, BF_MaterialInfo* out_info);
+// Fills size * size * 4 bytes with a seamless texture: sRGB colour, surface height in alpha.
+BF_API int bf_material_render_texture(BF_MaterialType material, int size, uint8_t* out_rgba);
+
+// Furniture designs: the pieces the Furniture Studio makes
+BF_API int bf_design_template_count(void);
+BF_API const char* bf_design_template_id(int index);
+BF_API BF_DesignHandle bf_design_create(const char* template_id);
+BF_API BF_DesignHandle bf_design_from_json(const char* json);
+BF_API BF_DesignHandle bf_design_load(const char* filepath);
+BF_API int bf_design_set_param(BF_DesignHandle design, const char* param, double value);
+BF_API int bf_design_set_finish(BF_DesignHandle design, const char* finish, const char* material_key);
+BF_API int bf_design_get_size(BF_DesignHandle design, double* width_cm, double* depth_cm, double* height_cm);
+// Saves by extension: .bfd.json, .glb, .obj, .stl, .csv (cut list) or .html (build sheet).
+BF_API int bf_design_save(BF_DesignHandle design, const char* filepath);
+BF_API void bf_design_destroy(BF_DesignHandle design);
+
 // Furnishing Spec Lifecycle
 BF_API BF_SpecHandle bf_spec_create(
     const char* sku, const char* name, BF_AssetCategory category,
@@ -88,6 +154,16 @@ BF_API int32_t bf_room_place_entity(
     double rotation_deg, BF_InstallerDispatch installer,
     double required_clearance_cm);
 
+// (x, z) is the back left corner of the piece at the nearest right angle.
+BF_API int32_t bf_room_place_design(
+    BF_RoomHandle room, BF_DesignHandle design,
+    double x_cm, double y_cm, double z_cm,
+    double rotation_deg, BF_InstallerDispatch installer,
+    double required_clearance_cm);
+
+BF_API int bf_room_get_entity(BF_RoomHandle room, uint32_t index, BF_EntityInfo* out_info);
+BF_API int bf_room_get_dimensions(BF_RoomHandle room, double* width_cm, double* length_cm, double* ceiling_cm);
+
 BF_API int bf_room_update_entity_transform(
     BF_RoomHandle room, int32_t entity_id,
     double x_cm, double y_cm, double z_cm,
@@ -105,6 +181,8 @@ BF_API BF_SnapshotHandle bf_room_capture_snapshot(BF_RoomHandle room);
 BF_API int bf_room_restore_snapshot(BF_RoomHandle room, BF_SnapshotHandle snapshot);
 BF_API void bf_room_free_snapshot(BF_SnapshotHandle snapshot);
 
+// The layout audit without printing: how many issues, and optionally the first one as text.
+BF_API int bf_room_audit_layout(BF_RoomHandle room, char* first_issue, uint32_t capacity);
 BF_API int bf_room_validate_layout(BF_RoomHandle room);
 BF_API void bf_room_print_manifest(BF_RoomHandle room);
 BF_API int bf_room_export_json(BF_RoomHandle room, const char* filepath);
