@@ -19,7 +19,7 @@ cmake --build build --target BriansGameEditor -j
 ./build/BriansGameEditor --furniture
 ```
 
-In an editor that is already open, press **Furniture Studio** in the menu bar. The Studio runs on macOS and Linux.
+In an editor that is already open, press **Furniture Studio** in the menu bar.
 
 ## Design something
 
