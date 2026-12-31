@@ -1,4 +1,6 @@
 #include "RoomLayout.hpp"
+#include "Materials.hpp"
+#include <map>
 #include <cstring>
 #ifdef BF_HAS_IGDC
 #include "igdc.hpp"
@@ -18,8 +20,25 @@ int32_t RoomLayout::placeInViewport(const FurnishingSpec& spec, double x_cm, dou
                                     double rotation_deg, InstallerDispatch installer,
                                     double required_clearance_cm) {
     int32_t assignedId = nextEntityId_++;
-    entities_.push_back({assignedId, spec, x_cm, y_cm, z_cm, rotation_deg, required_clearance_cm, installer});
+    entities_.push_back({assignedId, spec, x_cm, y_cm, z_cm, rotation_deg, required_clearance_cm, installer, nullptr});
     return assignedId;
+}
+
+int32_t RoomLayout::placeDesign(const FurnitureDesign& design, double x_cm, double y_cm, double z_cm,
+                                double rotation_deg, InstallerDispatch installer, double required_clearance_cm) {
+    if (design.parts.empty()) return -1;
+    auto copy = std::make_shared<FurnitureDesign>(design);
+    copy->centerOnOrigin();
+    copy->dropToFloor();
+    Vec3 size = copy->bounds().size();
+    // The piece is listed under whichever material makes up most of its volume.
+    std::map<BF_MaterialType, double> volume;
+    for (const Part& p : copy->parts) volume[p.material] += partVolumeCm3(p);
+    auto main = std::max_element(volume.begin(), volume.end(), [](auto& a, auto& b) { return a.second < b.second; });
+    FurnishingSpec spec("BF-STUDIO", copy->name, AssetCategory::Furniture, {size.x, size.z, size.y}, static_cast<MaterialType>(main->first));
+    int32_t id = placeInViewport(spec, x_cm, y_cm, z_cm, rotation_deg, installer, required_clearance_cm);
+    entities_.back().design = std::move(copy);
+    return id;
 }
 
 bool RoomLayout::updateEntityTransform(int32_t entityId, double x_cm, double y_cm, double z_cm, double rotation_deg) {
@@ -70,30 +89,42 @@ bool RoomLayout::restoreSnapshot(const RoomSnapshot& snap) {
     return true;
 }
 
-BoundingBox3D RoomLayout::computeAABB(const ViewportEntity& entity, double padding_cm) const {
-    Dimensions d = entity.spec.getDimensions();
-    int rot = ((static_cast<int>(std::round(entity.rotation_deg)) % 360) + 360) % 360;
+namespace {
 
-    double spanX = (rot == 90 || rot == 270) ? d.depth_cm : d.width_cm;
-    double spanZ = (rot == 90 || rot == 270) ? d.width_cm : d.depth_cm;
+// A piece's footprint as a rectangle turned about its own centre. (x, z) names
+// the back left corner of the box it occupies at the nearest right angle, which
+// is what earlier versions stored.
+struct Footprint {
+    double cx, cz, halfW, halfD, y0, y1, cosR, sinR;
+};
 
-    return {
-        entity.x_cm - padding_cm,
-        entity.x_cm + spanX + padding_cm,
-        entity.y_cm,
-        entity.y_cm + d.height_cm,
-        entity.z_cm - padding_cm,
-        entity.z_cm + spanZ + padding_cm
-    };
+Footprint footprintOf(const ViewportEntity& e, double padding = 0) {
+    Dimensions d = e.spec.getDimensions();
+    int quarter = ((static_cast<int>(std::lround(e.rotation_deg / 90)) % 4) + 4) % 4;
+    double spanX = quarter % 2 ? d.depth_cm : d.width_cm, spanZ = quarter % 2 ? d.width_cm : d.depth_cm;
+    double r = e.rotation_deg * 3.14159265358979323846 / 180;
+    return {e.x_cm + spanX / 2, e.z_cm + spanZ / 2, d.width_cm / 2 + padding, d.depth_cm / 2 + padding,
+            e.y_cm, e.y_cm + d.height_cm, std::cos(r), std::sin(r)};
 }
+double reachX(const Footprint& f) { return std::abs(f.cosR) * f.halfW + std::abs(f.sinR) * f.halfD; }
+double reachZ(const Footprint& f) { return std::abs(f.sinR) * f.halfW + std::abs(f.cosR) * f.halfD; }
 
-bool RoomLayout::boxesOverlap(const BoundingBox3D& a, const BoundingBox3D& b) {
+bool overlaps(const Footprint& a, const Footprint& b) {
     const double eps = 1e-4;
-    double overlapX = std::min(a.maxX, b.maxX) - std::max(a.minX, b.minX);
-    double overlapY = std::min(a.maxY, b.maxY) - std::max(a.minY, b.minY);
-    double overlapZ = std::min(a.maxZ, b.maxZ) - std::max(a.minZ, b.minZ);
-    return !std::signbit(overlapX - eps) && !std::signbit(overlapY - eps) && !std::signbit(overlapZ - eps);
+    if (std::min(a.y1, b.y1) - std::max(a.y0, b.y0) < eps) return false;
+    double dx = b.cx - a.cx, dz = b.cz - a.cz;
+    for (const Footprint* f : {&a, &b})
+        for (int axis = 0; axis < 2; ++axis) {
+            double ux = axis ? f->sinR : f->cosR, uz = axis ? f->cosR : -f->sinR;
+            auto reach = [&](const Footprint& g) {
+                return std::abs(ux * g.cosR - uz * g.sinR) * g.halfW + std::abs(ux * g.sinR + uz * g.cosR) * g.halfD;
+            };
+            if (reach(a) + reach(b) - std::abs(dx * ux + dz * uz) < eps) return false;
+        }
+    return true;
 }
+
+} // namespace
 
 std::string RoomLayout::getInstallerString(InstallerDispatch installer) {
     switch (installer) {
@@ -104,45 +135,36 @@ std::string RoomLayout::getInstallerString(InstallerDispatch installer) {
     return "Unassigned";
 }
 
-bool RoomLayout::validateSpatialLayout() const {
-    bool allValid = true;
-    std::cout << "=== Spatial Collision & Clearance Audit ===\n";
-
+std::vector<LayoutIssue> RoomLayout::auditLayout() const {
+    std::vector<LayoutIssue> issues;
+    const double eps = 1e-4;
     for (size_t i = 0; i != entities_.size(); ++i) {
-        BoundingBox3D boxA = computeAABB(entities_[i], 0.0);
-
-        bool outOfBounds = std::signbit(boxA.minX) || std::signbit(width_cm_ - boxA.maxX) ||
-                           std::signbit(boxA.minY) || std::signbit(ceiling_cm_ - boxA.maxY) ||
-                           std::signbit(boxA.minZ) || std::signbit(length_cm_ - boxA.maxZ);
-
-        if (outOfBounds) {
-            std::cout << "  [BOUNDARY ERROR] " << entities_[i].spec.getName()
-                      << " extends outside room bounds (" << width_cm_ << "x" << ceiling_cm_ << "x" << length_cm_ << " cm).\n";
-            allValid = false;
-        }
-
-        BoundingBox3D clearanceA = computeAABB(entities_[i], entities_[i].required_clearance_cm);
+        const ViewportEntity& a = entities_[i];
+        Footprint box = footprintOf(a);
+        if (box.cx - reachX(box) < -eps || box.cx + reachX(box) > width_cm_ + eps ||
+            box.cz - reachZ(box) < -eps || box.cz + reachZ(box) > length_cm_ + eps ||
+            box.y0 < -eps || box.y1 > ceiling_cm_ + eps)
+            issues.push_back({a.id, 0, false, a.spec.getName() + " extends outside the room."});
         for (size_t j = i + 1; j != entities_.size(); ++j) {
-            BoundingBox3D boxB = computeAABB(entities_[j], 0.0);
-            BoundingBox3D clearanceB = computeAABB(entities_[j], entities_[j].required_clearance_cm);
-
-            if (boxesOverlap(boxA, boxB)) {
-                std::cout << "  [COLLISION ERROR] " << entities_[i].spec.getName()
-                          << " physically intersects " << entities_[j].spec.getName() << "!\n";
-                allValid = false;
-            } else if (boxesOverlap(clearanceA, boxB) || boxesOverlap(boxA, clearanceB)) {
-                std::cout << "  [CLEARANCE WARNING] Insufficient walkway/door-swing clearance between "
-                          << entities_[i].spec.getName() << " and " << entities_[j].spec.getName() << ".\n";
-                allValid = false;
-            }
+            const ViewportEntity& b = entities_[j];
+            Footprint other = footprintOf(b);
+            if (overlaps(box, other))
+                issues.push_back({a.id, b.id, false, a.spec.getName() + " collides with " + b.spec.getName() + "."});
+            else if (overlaps(footprintOf(a, a.required_clearance_cm), other) || overlaps(box, footprintOf(b, b.required_clearance_cm)))
+                issues.push_back({a.id, b.id, true, "Not enough clearance between " + a.spec.getName() + " and " + b.spec.getName() + "."});
         }
     }
+    return issues;
+}
 
-    if (allValid) {
-        std::cout << "  [PASS] All entities fit within room bounds with zero collisions and valid clearances.\n";
-    }
+bool RoomLayout::validateSpatialLayout() const {
+    std::cout << "=== Spatial Collision & Clearance Audit ===\n";
+    auto issues = auditLayout();
+    for (const auto& issue : issues)
+        std::cout << (issue.clearanceOnly ? "  [CLEARANCE WARNING] " : "  [LAYOUT ERROR] ") << issue.message << "\n";
+    if (issues.empty()) std::cout << "  [PASS] All entities fit within room bounds with zero collisions and valid clearances.\n";
     std::cout << "\n";
-    return allValid;
+    return issues.empty();
 }
 
 void RoomLayout::generateFactoryAndDispatchOrder() const {
@@ -166,7 +188,7 @@ bool RoomLayout::exportToJSON(const std::string& filepath) const {
     out << std::fixed << std::setprecision(2);
     out << "{\n";
     out << "  \"license\": \"GNU AGPLv3\",\n";
-    out << "  \"spaceName\": \"" << spaceName_ << "\",\n";
+    out << "  \"spaceName\": \"" << jsonEscape(spaceName_) << "\",\n";
     out << "  \"dimensions_cm\": { \"width\": " << width_cm_ << ", \"length\": " << length_cm_ << ", \"ceiling\": " << ceiling_cm_ << " },\n";
     out << "  \"entities\": [\n";
 
@@ -176,8 +198,8 @@ bool RoomLayout::exportToJSON(const std::string& filepath) const {
         UtilityRequirements u = e.spec.getUtilities();
 
         out << "    {\n";
-        out << "      \"sku\": \"" << e.spec.getSku() << "\",\n";
-        out << "      \"name\": \"" << e.spec.getName() << "\",\n";
+        out << "      \"sku\": \"" << jsonEscape(e.spec.getSku()) << "\",\n";
+        out << "      \"name\": \"" << jsonEscape(e.spec.getName()) << "\",\n";
         out << "      \"category\": \"" << e.spec.getCategoryString() << "\",\n";
         out << "      \"material\": \"" << e.spec.getMaterialString() << "\",\n";
         out << "      \"dimensions_cm\": { \"width\": " << d.width_cm << ", \"depth\": " << d.depth_cm << ", \"height\": " << d.height_cm << " },\n";
@@ -195,185 +217,52 @@ bool RoomLayout::exportToJSON(const std::string& filepath) const {
     return true;
 }
 
+bool RoomLayout::exportToGLB(const std::string& filepath) const {
+    RoomLayout copy(*this);
+    if (!copy.buildGpuMeshBuffers()) return false;
+    DesignMesh mesh;
+    mesh.vertices = std::move(copy.gpuVertices_);
+    mesh.indices = std::move(copy.gpuIndices_);
+    for (const BF_SubMeshRange& r : copy.gpuSubmeshes_) mesh.ranges.push_back({0, r.material, r.index_offset, r.index_count});
+    return exportGlb(mesh, spaceName_, filepath);
+}
+
 bool RoomLayout::exportToOBJ(const std::string& filepath) const {
-    std::ofstream out(filepath);
-    if (!out.is_open()) return false;
+    RoomLayout copy(*this);
+    BF_MeshBufferView view{};
+    if (!copy.buildGpuMeshBuffers() || !copy.getGpuMeshView(&view)) return false;
 
-    std::string mtlPath = filepath;
-    size_t dotPos = mtlPath.find_last_of('.');
-    if (dotPos != std::string::npos) {
-        mtlPath = mtlPath.substr(0, dotPos) + ".mtl";
-    } else {
-        mtlPath += ".mtl";
-    }
+    std::string stem = filepath.ends_with(".obj") ? filepath.substr(0, filepath.size() - 4) : filepath;
+    std::ofstream out(filepath), mtl(stem + ".mtl");
+    if (!out.is_open() || !mtl.is_open()) return false;
 
-    std::string mtlFilename = mtlPath;
-    size_t slashPos = mtlFilename.find_last_of("/\\");
-    if (slashPos != std::string::npos) {
-        mtlFilename = mtlFilename.substr(slashPos + 1);
-    }
-
-    std::ofstream mtl(mtlPath);
-    if (mtl.is_open()) {
-        mtl << "# BriansFurnishings PBR-Ready Material Library (GNU AGPLv3)\n"
-            << "newmtl Mat_Floor\nKd 0.78 0.76 0.72\nKs 0.10 0.10 0.10\nNs 32.0\n\n"
-            << "newmtl Mat_Wall\nKd 0.92 0.92 0.90\nKs 0.05 0.05 0.05\nNs 16.0\n\n"
-            << "newmtl Mat_Solid_Walnut\nKd 0.36 0.20 0.10\nKs 0.25 0.20 0.15\nNs 64.0\n\n"
-            << "newmtl Mat_316_Stainless_Steel\nKd 0.75 0.77 0.80\nKs 0.85 0.85 0.88\nNs 220.0\n\n"
-            << "newmtl Mat_Brushed_Brass\nKd 0.82 0.65 0.28\nKs 0.80 0.70 0.40\nNs 180.0\n\n"
-            << "newmtl Mat_Vitreous_China\nKd 0.97 0.97 0.98\nKs 0.65 0.65 0.68\nNs 160.0\n\n"
-            << "newmtl Mat_Brushed_Aluminum\nKd 0.70 0.72 0.75\nKs 0.70 0.70 0.72\nNs 150.0\n\n"
-            << "newmtl Mat_Tempered_Glass\nKd 0.60 0.80 0.85\nKs 0.90 0.95 1.00\nNs 300.0\nd 0.45\n\n"
-            << "newmtl Mat_Carbon_Fiber\nKd 0.14 0.15 0.17\nKs 0.45 0.45 0.48\nNs 120.0\n\n"
-            << "newmtl Mat_Chrome_Hardware\nKd 0.88 0.89 0.91\nKs 0.95 0.95 0.98\nNs 260.0\n";
-    }
-
-    out << "# BriansFurnishings Parametric Sub-Mesh OBJ Export (Units: Meters)\n";
-    out << "# Target Engine: BriansGameEngineEditor | License: GNU AGPLv3\n";
-    out << "mtllib " << mtlFilename << "\n";
-    out << std::fixed << std::setprecision(4);
-
-    int vertexOffset = 1;
-
-    auto sanitize = [](std::string s) {
-        for (char& c : s) {
-            if (c == ' ' || c == '&' || c == '-' || c == '/') c = '_';
-        }
-        return s;
-    };
-
-    auto mapMaterial = [&](const std::string& matStr) -> std::string {
-        return "Mat_" + sanitize(matStr);
-    };
-
-    auto emitBox = [&](const std::string& partName, const std::string& matName,
-                       double minX, double maxX, double minY, double maxY, double minZ, double maxZ) {
-        out << "\no " << partName << "\n";
-        out << "usemtl " << matName << "\n";
-        double x0 = minX / 100.0, x1 = maxX / 100.0;
-        double y0 = minY / 100.0, y1 = maxY / 100.0;
-        double z0 = minZ / 100.0, z1 = maxZ / 100.0;
-
-        out << "v " << x0 << " " << y0 << " " << z0 << "\n";
-        out << "v " << x1 << " " << y0 << " " << z0 << "\n";
-        out << "v " << x1 << " " << y0 << " " << z1 << "\n";
-        out << "v " << x0 << " " << y0 << " " << z1 << "\n";
-        out << "v " << x0 << " " << y1 << " " << z0 << "\n";
-        out << "v " << x1 << " " << y1 << " " << z0 << "\n";
-        out << "v " << x1 << " " << y1 << " " << z1 << "\n";
-        out << "v " << x0 << " " << y1 << " " << z1 << "\n";
-
-        int v = vertexOffset;
-        out << "f " << v+0 << " " << v+1 << " " << v+2 << " " << v+3 << "\n";
-        out << "f " << v+4 << " " << v+7 << " " << v+6 << " " << v+5 << "\n";
-        out << "f " << v+0 << " " << v+4 << " " << v+5 << " " << v+1 << "\n";
-        out << "f " << v+1 << " " << v+5 << " " << v+6 << " " << v+2 << "\n";
-        out << "f " << v+2 << " " << v+6 << " " << v+7 << " " << v+3 << "\n";
-        out << "f " << v+3 << " " << v+7 << " " << v+4 << " " << v+0 << "\n";
-
-        vertexOffset += 8;
-    };
-
-    emitBox("Room_Floor_Slab", "Mat_Floor", 0.0, width_cm_, -10.0, 0.0, 0.0, length_cm_);
-    emitBox("Room_Wall_North", "Mat_Wall", -15.0, width_cm_, 0.0, ceiling_cm_, -15.0, 0.0);
-    emitBox("Room_Wall_West", "Mat_Wall", -15.0, 0.0, 0.0, ceiling_cm_, 0.0, length_cm_);
-
-    for (const auto& e : entities_) {
-        BoundingBox3D b = computeAABB(e, 0.0);
-        std::string prefix = sanitize(e.spec.getSku() + "_" + e.spec.getName());
-        std::string mat = mapMaterial(e.spec.getMaterialString());
-        AssetCategory cat = e.spec.getCategory();
-        std::string nameLower = e.spec.getName();
-
-        double w = b.maxX - b.minX;
-        double h = b.maxY - b.minY;
-        double d = b.maxZ - b.minZ;
-
-        if (cat == AssetCategory::Furniture) {
-            double topThick = std::min(6.0, h * 0.10);
-            double apronH = std::min(8.0, h * 0.12);
-            double legW = std::min(8.0, std::min(w, d) * 0.12);
-            double inset = legW * 0.6;
-            double legTopY = b.maxY - topThick;
-
-            emitBox(prefix + "_Tabletop", mat, b.minX, b.maxX, legTopY, b.maxY, b.minZ, b.maxZ);
-            emitBox(prefix + "_Apron_Frame", mat, b.minX + inset, b.maxX - inset, legTopY - apronH, legTopY, b.minZ + inset, b.maxZ - inset);
-            emitBox(prefix + "_Leg_NW", mat, b.minX + inset, b.minX + inset + legW, b.minY, legTopY, b.minZ + inset, b.minZ + inset + legW);
-            emitBox(prefix + "_Leg_NE", mat, b.maxX - inset - legW, b.maxX - inset, b.minY, legTopY, b.minZ + inset, b.minZ + inset + legW);
-            emitBox(prefix + "_Leg_SW", mat, b.minX + inset, b.minX + inset + legW, b.minY, legTopY, b.maxZ - inset - legW, b.maxZ - inset);
-            emitBox(prefix + "_Leg_SE", mat, b.maxX - inset - legW, b.maxX - inset, b.minY, legTopY, b.maxZ - inset - legW, b.maxZ - inset);
-
-        } else if (cat == AssetCategory::PlumbingFixture && nameLower.find("Toilet") != std::string::npos) {
-            double baseH = h * 0.45;
-            double bowlH = h * 0.40;
-            double tankD = d * 0.30;
-            emitBox(prefix + "_Pedestal_Base", mat, b.minX + w * 0.22, b.maxX - w * 0.22, b.minY, b.minY + baseH, b.minZ + d * 0.15, b.maxZ - d * 0.15);
-            emitBox(prefix + "_Bowl_Body", mat, b.minX + w * 0.08, b.maxX - w * 0.08, b.minY + baseH, b.minY + baseH + bowlH, b.minZ + tankD, b.maxZ);
-            emitBox(prefix + "_Seat_Ring", "Mat_Chrome_Hardware", b.minX + w * 0.10, b.maxX - w * 0.10, b.minY + baseH + bowlH, b.minY + baseH + bowlH + 2.5, b.minZ + tankD + 2.0, b.maxZ - 1.5);
-            emitBox(prefix + "_Cistern_Tank", mat, b.minX + w * 0.05, b.maxX - w * 0.05, b.minY + baseH, b.maxY, b.minZ, b.minZ + tankD);
-
-        } else if (cat == AssetCategory::PlumbingFixture) {
-            double rim = 5.0;
-            double floorThick = 3.0;
-            double deckRear = 10.0;
-            double midX = (b.minX + b.maxX) * 0.5;
-            double fz = b.minZ + deckRear * 0.5;
-
-            emitBox(prefix + "_Basin_Bottom", mat, b.minX, b.maxX, b.minY, b.minY + floorThick, b.minZ, b.maxZ);
-            emitBox(prefix + "_Basin_Wall_Rear", mat, b.minX, b.maxX, b.minY + floorThick, b.maxY, b.minZ, b.minZ + deckRear);
-            emitBox(prefix + "_Basin_Wall_Front", mat, b.minX, b.maxX, b.minY + floorThick, b.maxY, b.maxZ - rim, b.maxZ);
-            emitBox(prefix + "_Basin_Wall_Left", mat, b.minX, b.minX + rim, b.minY + floorThick, b.maxY, b.minZ + deckRear, b.maxZ - rim);
-            emitBox(prefix + "_Basin_Wall_Right", mat, b.maxX - rim, b.maxX, b.minY + floorThick, b.maxY, b.minZ + deckRear, b.maxZ - rim);
-
-            emitBox(prefix + "_Faucet_Stem", "Mat_Chrome_Hardware", midX - 2.0, midX + 2.0, b.maxY, b.maxY + 26.0, fz - 2.0, fz + 2.0);
-            emitBox(prefix + "_Faucet_Spout", "Mat_Chrome_Hardware", midX - 1.5, midX + 1.5, b.maxY + 23.0, b.maxY + 26.0, fz + 2.0, fz + 18.0);
-            emitBox(prefix + "_Faucet_Aerator", "Mat_Chrome_Hardware", midX - 1.5, midX + 1.5, b.maxY + 19.0, b.maxY + 23.0, fz + 15.0, fz + 18.0);
-            emitBox(prefix + "_Faucet_Handle", "Mat_Chrome_Hardware", midX + 5.0, midX + 8.0, b.maxY, b.maxY + 9.0, fz - 1.5, fz + 1.5);
-
-        } else if (cat == AssetCategory::Appliance) {
-            double doorThick = 5.0;
-            double bodyMaxZ = b.maxZ - doorThick;
-            double splitY = b.minY + h * 0.30;
-            double midX = (b.minX + b.maxX) * 0.5;
-
-            emitBox(prefix + "_Chassis", mat, b.minX, b.maxX, b.minY, b.maxY, b.minZ, bodyMaxZ);
-            emitBox(prefix + "_Freezer_Drawer", mat, b.minX + 0.5, b.maxX - 0.5, b.minY + 1.0, splitY - 1.0, bodyMaxZ, b.maxZ);
-            emitBox(prefix + "_Door_Left", mat, b.minX + 0.5, midX - 0.4, splitY + 1.0, b.maxY - 0.5, bodyMaxZ, b.maxZ);
-            emitBox(prefix + "_Door_Right", mat, midX + 0.4, b.maxX - 0.5, splitY + 1.0, b.maxY - 0.5, bodyMaxZ, b.maxZ);
-            emitBox(prefix + "_Handle_Left", "Mat_Chrome_Hardware", midX - 5.0, midX - 3.0, splitY + 18.0, b.maxY - 25.0, b.maxZ, b.maxZ + 3.5);
-            emitBox(prefix + "_Handle_Right", "Mat_Chrome_Hardware", midX + 3.0, midX + 5.0, splitY + 18.0, b.maxY - 25.0, b.maxZ, b.maxZ + 3.5);
-            emitBox(prefix + "_Handle_Freezer", "Mat_Chrome_Hardware", b.minX + 15.0, b.maxX - 15.0, splitY - 6.0, splitY - 4.0, b.maxZ, b.maxZ + 3.5);
-
-        } else {
-            double toeH = 10.0;
-            double doorThick = 2.2;
-            double midX = (b.minX + b.maxX) * 0.5;
-            emitBox(prefix + "_Toe_Kick", mat, b.minX, b.maxX, b.minY, b.minY + toeH, b.minZ, b.maxZ - 6.0);
-            emitBox(prefix + "_Carcass", mat, b.minX, b.maxX, b.minY + toeH, b.maxY, b.minZ, b.maxZ - doorThick);
-            emitBox(prefix + "_Cabinet_Door_L", mat, b.minX + 0.3, midX - 0.3, b.minY + toeH + 0.3, b.maxY - 0.3, b.maxZ - doorThick, b.maxZ);
-            emitBox(prefix + "_Cabinet_Door_R", mat, midX + 0.3, b.maxX - 0.3, b.minY + toeH + 0.3, b.maxY - 0.3, b.maxZ - doorThick, b.maxZ);
-            emitBox(prefix + "_Pull_L", "Mat_Chrome_Hardware", midX - 4.5, midX - 3.0, b.maxY - 18.0, b.maxY - 6.0, b.maxZ, b.maxZ + 2.5);
-            emitBox(prefix + "_Pull_R", "Mat_Chrome_Hardware", midX + 3.0, midX + 4.5, b.maxY - 18.0, b.maxY - 6.0, b.maxZ, b.maxZ + 2.5);
+    out << "# BriansFurnishings Room Export: " << spaceName_ << " (Units: Meters)\n"
+        << "mtllib " << stem.substr(stem.find_last_of("/\\") + 1) << ".mtl\n";
+    for (uint32_t i = 0; i < view.vertex_count; ++i) out << "v " << view.vertices[i].px << ' ' << view.vertices[i].py << ' ' << view.vertices[i].pz << '\n';
+    for (uint32_t i = 0; i < view.vertex_count; ++i) out << "vt " << view.vertices[i].u << ' ' << view.vertices[i].v << '\n';
+    for (uint32_t i = 0; i < view.vertex_count; ++i) out << "vn " << view.vertices[i].nx << ' ' << view.vertices[i].ny << ' ' << view.vertices[i].nz << '\n';
+    std::vector<bool> used(BF_MAT_COUNT);
+    for (uint32_t s = 0; s < view.submesh_count; ++s) {
+        const BF_SubMeshRange& r = view.submeshes[s];
+        used[static_cast<size_t>(r.material)] = true;
+        out << "\no " << r.name << "\nusemtl " << materialInfo(r.material).key << '\n';
+        for (uint32_t i = r.index_offset; i < r.index_offset + r.index_count; i += 3) {
+            out << 'f';
+            for (uint32_t k = 0; k < 3; ++k) { uint32_t q = view.indices[i + k] + 1; out << ' ' << q << '/' << q << '/' << q; }
+            out << '\n';
         }
     }
-
-    return true;
+    mtl << "# BriansFurnishings material library (GNU AGPLv3)\n";
+    for (const MaterialInfo& m : materialCatalog())
+        if (used[static_cast<size_t>(m.type)])
+            mtl << "newmtl " << m.key << "\nKd " << m.color[0] << ' ' << m.color[1] << ' ' << m.color[2]
+                << "\nPr " << m.roughness << "\nPm " << m.metallic << "\nd " << m.opacity << "\n\n";
+    return out.good() && mtl.good();
 }
 
 } // namespace BriansFurnishings
 
 namespace {
-
-BF_MaterialType parseMaterialEnum(const std::string& matStr) {
-    if (matStr == "Solid Walnut") return BF_MAT_SOLID_WALNUT;
-    if (matStr == "Brushed Aluminum") return BF_MAT_BRUSHED_ALUMINUM;
-    if (matStr == "Vitreous China") return BF_MAT_VITREOUS_CHINA;
-    if (matStr == "Brushed Brass") return BF_MAT_BRUSHED_BRASS;
-    if (matStr == "316 Stainless Steel") return BF_MAT_STAINLESS_STEEL;
-    if (matStr == "Tempered Glass") return BF_MAT_TEMPERED_GLASS;
-    if (matStr == "Carbon Fiber") return BF_MAT_CARBON_FIBER;
-    return BF_MAT_SOLID_WALNUT;
-}
 
 void appendTriangulatedBox(
     std::vector<BF_GpuVertex>& verts,
@@ -461,10 +350,14 @@ bool RoomLayout::buildGpuMeshBuffers() {
     emitBox("Room_Wall_North", BF_MAT_WALL, -15.0, width_cm_, 0.0, ceiling_cm_, -15.0, 0.0);
     emitBox("Room_Wall_West", BF_MAT_WALL, -15.0, 0.0, 0.0, ceiling_cm_, 0.0, length_cm_);
 
+    struct Extent { double minX, maxX, minY, maxY, minZ, maxZ; };
     for (const auto& e : entities_) {
-        BoundingBox3D b = computeAABB(e, 0.0);
+        // Each piece is built facing +Z about its own centre, then turned into place.
+        const Footprint at = footprintOf(e);
+        const size_t firstVertex = gpuVertices_.size();
+        const Extent b{-at.halfW, at.halfW, 0, at.y1 - at.y0, -at.halfD, at.halfD};
         std::string prefix = sanitize(e.spec.getSku() + "_" + e.spec.getName());
-        BF_MaterialType mat = parseMaterialEnum(e.spec.getMaterialString());
+        BF_MaterialType mat = static_cast<BF_MaterialType>(e.spec.getPrimaryMaterial());
         AssetCategory cat = e.spec.getCategory();
         std::string nameLower = e.spec.getName();
 
@@ -472,7 +365,29 @@ bool RoomLayout::buildGpuMeshBuffers() {
         double h = b.maxY - b.minY;
         double d = b.maxZ - b.minZ;
 
-        if (cat == AssetCategory::Furniture) {
+        if (e.design) {
+            DesignMesh mesh = buildDesignMesh(*e.design);
+            const Vec3 made = e.design->bounds().size();       // differs from the spec once resized in the room
+            const float sx = static_cast<float>(w / std::max(made.x, .1)), sy = static_cast<float>(h / std::max(made.y, .1)), sz = static_cast<float>(d / std::max(made.z, .1));
+            const uint32_t base = static_cast<uint32_t>(gpuVertices_.size()), start = static_cast<uint32_t>(gpuIndices_.size());
+            for (BF_GpuVertex v : mesh.vertices) {
+                v.px *= sx; v.py *= sy; v.pz *= sz;
+                float nx = v.nx / sx, ny = v.ny / sy, nz = v.nz / sz, l = std::sqrt(nx * nx + ny * ny + nz * nz);
+                v.nx = nx / l; v.ny = ny / l; v.nz = nz / l;
+                gpuVertices_.push_back(v);
+            }
+            for (uint32_t i : mesh.indices) gpuIndices_.push_back(base + i);
+            for (const auto& r : mesh.ranges) {
+                BF_SubMeshRange range{};
+                std::string part = prefix + "_" + sanitize(e.design->find(r.partId)->name) + "_" + std::to_string(r.partId);
+                part.copy(range.name, sizeof(range.name) - 1);
+                range.material = r.material;
+                range.index_offset = start + r.indexOffset;
+                range.index_count = r.indexCount;
+                gpuSubmeshes_.push_back(range);
+            }
+
+        } else if (cat == AssetCategory::Furniture) {
             double topThick = std::min(6.0, h * 0.10);
             double apronH = std::min(8.0, h * 0.12);
             double legW = std::min(8.0, std::min(w, d) * 0.12);
@@ -538,6 +453,17 @@ bool RoomLayout::buildGpuMeshBuffers() {
             emitBox(prefix + "_Pull_L", BF_MAT_CHROME_HARDWARE, midX - 4.5, midX - 3.0, b.maxY - 18.0, b.maxY - 6.0, b.maxZ, b.maxZ + 2.5);
             emitBox(prefix + "_Pull_R", BF_MAT_CHROME_HARDWARE, midX + 3.0, midX + 4.5, b.maxY - 18.0, b.maxY - 6.0, b.maxZ, b.maxZ + 2.5);
         }
+
+        for (size_t i = firstVertex; i < gpuVertices_.size(); ++i) {
+            BF_GpuVertex& v = gpuVertices_[i];
+            const float c = static_cast<float>(at.cosR), q = static_cast<float>(at.sinR);
+            const float x = v.px, z = v.pz, nx = v.nx, nz = v.nz;
+            v.px = c * x + q * z + static_cast<float>(at.cx / 100);
+            v.pz = -q * x + c * z + static_cast<float>(at.cz / 100);
+            v.py += static_cast<float>(at.y0 / 100);
+            v.nx = c * nx + q * nz;
+            v.nz = -q * nx + c * nz;
+        }
     }
 
     return !gpuVertices_.empty();
@@ -563,6 +489,9 @@ void RoomLayout::clearGpuMeshBuffers() {
 bool RoomLayout::exportToBDB(const std::string& filepath, bool includeGpuMesh) const {
     std::vector<uint8_t> payload;
     payload.reserve(4096);
+    // Version 3 adds the Studio design to each record. Rooms without one stay
+    // readable by older builds.
+    const uint32_t version = std::any_of(entities_.begin(), entities_.end(), [](const ViewportEntity& e) { return e.design != nullptr; }) ? 3 : 2;
 
     auto pushBytes = [&](const void* ptr, size_t n) {
         const auto* b = reinterpret_cast<const uint8_t*>(ptr);
@@ -609,6 +538,7 @@ bool RoomLayout::exportToBDB(const std::string& filepath, bool includeGpuMesh) c
         writeU8(u.requiresDrainage ? 1 : 0);
         writeI32(static_cast<int32_t>(u.voltage));
         writeF64(u.amperage);
+        if (version == 3) writeStr(e.design ? designToJson(*e.design) : "");
     }
 
     if (includeGpuMesh) {
@@ -635,7 +565,6 @@ bool RoomLayout::exportToBDB(const std::string& filepath, bool includeGpuMesh) c
 
     const char magic[4] = { 'B', 'D', 'B', '2' };
     out.write(magic, 4);
-    uint32_t version = 2;
     out.write(reinterpret_cast<const char*>(&version), sizeof(version));
 
 #ifdef BF_HAS_IGDC
@@ -675,7 +604,13 @@ bool RoomLayout::importFromBDB(const std::string& filepath, RoomLayout& outRoom)
     in.read(reinterpret_cast<char*>(&codecFlag), sizeof(codecFlag));
     in.read(reinterpret_cast<char*>(&rawSize), sizeof(rawSize));
     in.read(reinterpret_cast<char*>(&storedSize), sizeof(storedSize));
-    if (!in.good() || version != 2) return false;
+    if (!in.good() || (version != 2 && version != 3)) return false;
+    // Never trust a stored size further than the bytes that are really there.
+    const auto here = in.tellg();
+    in.seekg(0, std::ios::end);
+    const auto left = static_cast<uint64_t>(in.tellg() - here);
+    in.seekg(here);
+    if (storedSize > left) return false;
 
     std::vector<uint8_t> stored(storedSize);
     if (storedSize != 0 && !in.read(reinterpret_cast<char*>(stored.data()), storedSize)) return false;
@@ -692,9 +627,7 @@ bool RoomLayout::importFromBDB(const std::string& filepath, RoomLayout& outRoom)
     }
 
     size_t pos = 0;
-    auto hasBytes = [&](size_t n) -> bool {
-        return !std::signbit(static_cast<double>(payload.size()) - static_cast<double>(pos + n));
-    };
+    auto hasBytes = [&](size_t n) -> bool { return n <= payload.size() - pos; };
     auto readBytes = [&](void* dst, size_t n) -> bool {
         if (!hasBytes(n)) return false;
         std::memcpy(dst, payload.data() + pos, n);
@@ -733,6 +666,10 @@ bool RoomLayout::importFromBDB(const std::string& filepath, RoomLayout& outRoom)
             return false;
         }
 
+        std::string designJson;
+        if (version == 3 && !readStr(designJson)) return false;
+        if (catU8 > static_cast<uint8_t>(AssetCategory::Cabinetry) || matU8 >= BF_MAT_COUNT || instU8 > static_cast<uint8_t>(InstallerDispatch::HybridTeam)) return false;
+
         FurnishingSpec spec(
             sku, name,
             static_cast<AssetCategory>(catU8),
@@ -741,12 +678,18 @@ bool RoomLayout::importFromBDB(const std::string& filepath, RoomLayout& outRoom)
             {water != 0, drain != 0, volts, amps}
         );
         loaded.placeInViewport(spec, x, y, z, rot, static_cast<InstallerDispatch>(instU8), clr);
+        if (!designJson.empty()) {
+            auto design = std::make_shared<FurnitureDesign>();
+            if (!designFromJson(designJson, *design)) return false;
+            loaded.entities_.back().design = std::move(design);
+        }
     }
 
     uint8_t hasMesh = 0;
     if (readU8(hasMesh) && hasMesh == 1) {
         uint32_t vCount = 0, iCount = 0, sCount = 0;
         if (!readU32(vCount) || !readU32(iCount) || !readU32(sCount)) return false;
+        if (!hasBytes(vCount * sizeof(BF_GpuVertex) + iCount * sizeof(uint32_t) + sCount * sizeof(BF_SubMeshRange))) return false;
         loaded.gpuVertices_.resize(vCount);
         loaded.gpuIndices_.resize(iCount);
         loaded.gpuSubmeshes_.resize(sCount);

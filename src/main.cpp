@@ -1,7 +1,43 @@
 #include "BriansFurnishingsCAPI.h"
 #include "stdio.h"
+#include "stdlib.h"
+#include "string.h"
 
-int main() {
+// brians_furnishings design                        lists the templates
+// brians_furnishings design <template> [param=value | Finish=material]... <file>...
+static int runDesign(int argc, char** argv) {
+    if (argc < 3) {
+        printf("Templates:\n");
+        for (int i = 0; i < bf_design_template_count(); ++i) printf("  %s\n", bf_design_template_id(i));
+        printf("\nExample: brians_furnishings design sofa seats=2 Upholstery=wool-charcoal sofa.glb sofa.html\n");
+        return 0;
+    }
+    BF_DesignHandle design = strstr(argv[2], ".json") ? bf_design_load(argv[2]) : bf_design_create(argv[2]);
+    if (!design) {
+        fprintf(stderr, "No template or design file called %s.\n", argv[2]);
+        return 1;
+    }
+    int status = 0;
+    for (int i = 3; i < argc; ++i) {
+        char* eq = strchr(argv[i], '=');
+        int ok;
+        if (eq) {
+            *eq = '\0';
+            ok = bf_design_set_finish(design, argv[i], eq + 1) || bf_design_set_param(design, argv[i], atof(eq + 1));
+            *eq = '=';
+        } else ok = bf_design_save(design, argv[i]);
+        if (!ok) { fprintf(stderr, "Could not apply or save %s.\n", argv[i]); status = 1; }
+    }
+    double w = 0, d = 0, h = 0;
+    bf_design_get_size(design, &w, &d, &h);
+    printf("%.1f x %.1f x %.1f cm (width, depth, height)\n", w, d, h);
+    bf_design_destroy(design);
+    return status;
+}
+
+int main(int argc, char** argv) {
+    if (argc > 1 && strcmp(argv[1], "design") == 0) return runDesign(argc, argv);
+
     BF_RoomHandle residence = bf_room_create(
         "Custom Smart Residence - Kitchen & Bath Wing", 650.0, 480.0, 305.0
     );

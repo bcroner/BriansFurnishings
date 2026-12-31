@@ -1,4 +1,5 @@
 #pragma once
+#include "BriansFurnishingsCAPI.h"
 #include <string>
 #include <vector>
 
@@ -11,14 +12,15 @@ enum class AssetCategory {
     Cabinetry
 };
 
+// Same values as BF_MaterialType, which lists the full catalogue.
 enum class MaterialType {
-    SolidWalnut,
-    BrushedAluminum,
-    VitreousChina,
-    BrushedBrass,
-    StainlessSteel,
-    TemperedGlass,
-    CarbonFiber
+    SolidWalnut     = BF_MAT_SOLID_WALNUT,
+    BrushedAluminum = BF_MAT_BRUSHED_ALUMINUM,
+    VitreousChina   = BF_MAT_VITREOUS_CHINA,
+    BrushedBrass    = BF_MAT_BRUSHED_BRASS,
+    StainlessSteel  = BF_MAT_STAINLESS_STEEL,
+    TemperedGlass   = BF_MAT_TEMPERED_GLASS,
+    CarbonFiber     = BF_MAT_CARBON_FIBER
 };
 
 enum class InstallerDispatch {

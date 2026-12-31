@@ -29,10 +29,12 @@ jobs:
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release
+      - name: Test the design library
+        run: ctest --test-dir build -C Release --output-on-failure
       - name: Verify C ABI Symbols
         run: |
           ls -lh build/libBriansFurnishings.${{ matrix.lib_ext }}
-          nm -gU build/libBriansFurnishings.${{ matrix.lib_ext }} | grep "bf_room_capture_snapshot"
+          nm -g build/libBriansFurnishings.${{ matrix.lib_ext }} | grep "T _*bf_room_capture_snapshot"
       - name: Run CLI & dlopen Bridge
         run: |
           ./build/brians_furnishings
@@ -48,6 +50,8 @@ jobs:
         run: |
           cmake -S . -B build -A x64
           cmake --build build --config Release
+      - name: Test the design library
+        run: ctest --test-dir build -C Release --output-on-failure
       - name: Verify DLL & Run CLI
         run: |
           dir build\Release\BriansFurnishings.dll
