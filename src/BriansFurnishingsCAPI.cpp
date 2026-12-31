@@ -262,6 +262,11 @@ BF_API int bf_room_export_obj(BF_RoomHandle room, const char* filepath) {
     return static_cast<RoomLayout*>(room)->exportToOBJ(filepath) ? 1 : 0;
 }
 
+BF_API int bf_room_export_glb(BF_RoomHandle room, const char* filepath) {
+    if (!room || !filepath) return 0;
+    return static_cast<RoomLayout*>(room)->exportToGLB(filepath) ? 1 : 0;
+}
+
 BF_API int bf_room_export_bdb(BF_RoomHandle room, const char* filepath, int include_gpu_mesh) {
     if (!room || !filepath) return 0;
     return static_cast<RoomLayout*>(room)->exportToBDB(filepath, include_gpu_mesh != 0) ? 1 : 0;

@@ -201,7 +201,7 @@ static void files() {
     CHECK(room.auditLayout().size() == 1 && !room.auditLayout()[0].clearanceOnly);
     room.updateEntityTransform(id, 300, 0, 200, 37);
     CHECK(room.auditLayout().empty());
-    CHECK(room.exportToBDB(at("r.bdb"), true) && room.exportToOBJ(at("r.obj")) && room.exportToJSON(at("r.json")));
+    CHECK(room.exportToBDB(at("r.bdb"), true) && room.exportToOBJ(at("r.obj")) && room.exportToGLB(at("r.glb")) && room.exportToJSON(at("r.json")));
     RoomLayout back("", 0, 0, 0);
     CHECK(RoomLayout::importFromBDB(at("r.bdb"), back) && back.getEntityCount() == 2 && back.entityAt(0)->design && back.entityAt(0)->rotation_deg == 37);
     back.buildGpuMeshBuffers();

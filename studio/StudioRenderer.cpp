@@ -2,6 +2,8 @@
 #include "Materials.hpp"
 #ifdef __APPLE__
 #include <OpenGL/gl3.h>
+#elif __has_include(<glad/gl.h>)
+#include <glad/gl.h>
 #else
 #define GL_GLEXT_PROTOTYPES 1
 #include <GL/glcorearb.h>

@@ -66,6 +66,7 @@ public:
     void generateFactoryAndDispatchOrder() const;
     bool exportToJSON(const std::string& filepath) const;
     bool exportToOBJ(const std::string& filepath) const;
+    bool exportToGLB(const std::string& filepath) const;
     bool exportToBDB(const std::string& filepath, bool includeGpuMesh = true) const;
     static bool importFromBDB(const std::string& filepath, RoomLayout& outRoom);
 

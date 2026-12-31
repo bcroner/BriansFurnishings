@@ -18,6 +18,13 @@ add_library(BriansFurnitureStudio STATIC
 )
 target_include_directories(BriansFurnitureStudio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(BriansFurnitureStudio PUBLIC BriansFurnishingsCore imgui_lib glm::glm)
+# The engine loads OpenGL through glad everywhere except macOS; share its loader.
+if(TARGET BriansEngineCore)
+    target_link_libraries(BriansFurnitureStudio PRIVATE BriansEngineCore)
+endif()
+if(MSVC)
+    target_compile_options(BriansFurnitureStudio PRIVATE /utf-8)
+endif()
 if(APPLE)
     target_compile_definitions(BriansFurnitureStudio PRIVATE GL_SILENCE_DEPRECATION)
 endif()

@@ -410,8 +410,9 @@ bool loadDesign(const std::string& path, FurnitureDesign& out, std::string* erro
     return designFromJson(s.str(), out, error);
 }
 
-bool exportGlb(const FurnitureDesign& d, const std::string& path) {
-    DesignMesh mesh = buildDesignMesh(d);
+bool exportGlb(const FurnitureDesign& d, const std::string& path) { return exportGlb(buildDesignMesh(d), d.name, path); }
+
+bool exportGlb(const DesignMesh& mesh, const std::string& title, const std::string& path) {
     if (mesh.indices.empty()) return false;
 
     std::vector<BF_MaterialType> materials;
@@ -468,7 +469,7 @@ bool exportGlb(const FurnitureDesign& d, const std::string& path) {
         primitives += comma + "{\"attributes\":{\"POSITION\":" + std::to_string(aPos) + ",\"NORMAL\":" + std::to_string(aNor) + ",\"TEXCOORD_0\":" + std::to_string(aUv) + "},\"indices\":" + std::to_string(aIdx) + ",\"material\":" + n + "}";
     }
     while (bin.size() % 4) bin += '\0';
-    std::string name = jsonEscape(d.name);
+    std::string name = jsonEscape(title);
     std::string json = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"BriansFurnishings\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0,\"name\":\"" + name + "\"}],\"meshes\":[{\"name\":\"" + name +
         "\",\"primitives\":[" + primitives + "]}],\"materials\":[" + mats + "],\"textures\":[" + textures + "],\"images\":[" + images + "],\"samplers\":[{\"magFilter\":9729,\"minFilter\":9987,\"wrapS\":10497,\"wrapT\":10497}],\"accessors\":[" + accessors +
         "],\"bufferViews\":[" + views + "],\"buffers\":[{\"byteLength\":" + std::to_string(bin.size()) + "}]}";

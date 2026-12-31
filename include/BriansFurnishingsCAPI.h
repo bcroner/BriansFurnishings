@@ -187,6 +187,8 @@ BF_API int bf_room_validate_layout(BF_RoomHandle room);
 BF_API void bf_room_print_manifest(BF_RoomHandle room);
 BF_API int bf_room_export_json(BF_RoomHandle room, const char* filepath);
 BF_API int bf_room_export_obj(BF_RoomHandle room, const char* filepath);
+// The whole room as one textured model, for games.
+BF_API int bf_room_export_glb(BF_RoomHandle room, const char* filepath);
 BF_API int bf_room_export_bdb(BF_RoomHandle room, const char* filepath, int include_gpu_mesh);
 BF_API BF_RoomHandle bf_room_import_bdb(const char* filepath);
 

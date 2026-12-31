@@ -217,6 +217,16 @@ bool RoomLayout::exportToJSON(const std::string& filepath) const {
     return true;
 }
 
+bool RoomLayout::exportToGLB(const std::string& filepath) const {
+    RoomLayout copy(*this);
+    if (!copy.buildGpuMeshBuffers()) return false;
+    DesignMesh mesh;
+    mesh.vertices = std::move(copy.gpuVertices_);
+    mesh.indices = std::move(copy.gpuIndices_);
+    for (const BF_SubMeshRange& r : copy.gpuSubmeshes_) mesh.ranges.push_back({0, r.material, r.index_offset, r.index_count});
+    return exportGlb(mesh, spaceName_, filepath);
+}
+
 bool RoomLayout::exportToOBJ(const std::string& filepath) const {
     RoomLayout copy(*this);
     BF_MeshBufferView view{};

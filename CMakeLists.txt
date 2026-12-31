@@ -72,7 +72,7 @@ endif()
 
 # The Furniture Studio is the design workspace inside the BriansGameEngine editor.
 # It is built when the engine includes this project, which supplies the UI library.
-if(TARGET imgui_lib AND TARGET glm::glm AND NOT WIN32)
+if(TARGET imgui_lib AND TARGET glm::glm)
     add_subdirectory(studio)
 endif()
 

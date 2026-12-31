@@ -155,6 +155,7 @@ bool designFromJson(const std::string& json, FurnitureDesign& out, std::string* 
 bool saveDesign(const FurnitureDesign& design, const std::string& path);
 bool loadDesign(const std::string& path, FurnitureDesign& out, std::string* error = nullptr);
 bool exportGlb(const FurnitureDesign& design, const std::string& path);
+bool exportGlb(const DesignMesh& mesh, const std::string& name, const std::string& path);
 bool exportObj(const FurnitureDesign& design, const std::string& path);   // plus an .mtl beside it
 bool exportStl(const FurnitureDesign& design, const std::string& path);   // millimetres
 bool exportCutListCsv(const FurnitureDesign& design, const std::string& path);
